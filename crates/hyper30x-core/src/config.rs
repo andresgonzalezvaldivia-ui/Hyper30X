@@ -1,9 +1,11 @@
 //! Where the user's files live.
 //!
 //! Resolution order for each value: environment variable, then the config
-//! file (`HYPER30X_CONFIG`, else `./hyper30x.toml`), then the default.
+//! file (`HYPER30X_CONFIG`, else `hyper30x.toml` in the current folder, beside
+//! the executable or in `%LOCALAPPDATA%\Hyper30X\`), then the default.
 //! See `hyper30x.example.toml` at the repository root.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -26,6 +28,24 @@ pub struct Config {
     pub test_titles: Vec<PathBuf>,
     /// The config file that was read, if any.
     pub source: Option<PathBuf>,
+    /// The performance profile asked for (`HYPER30X_PERFIL`, else
+    /// `[rendimiento].perfil`): `rapido` or `seguro`; `None` is the default.
+    pub profile: Option<String>,
+    /// `[teclas]`: action id to key name (`crate::keys`).
+    pub keys: BTreeMap<String, String>,
+    /// `[raton].sensibilidad`.
+    pub mouse_sensitivity: Option<f32>,
+    /// `[raton].invertir_y`.
+    pub invert_y: Option<bool>,
+}
+
+/// What the launcher saves into the config file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub profile: Option<String>,
+    pub keys: BTreeMap<String, String>,
+    pub mouse_sensitivity: f32,
+    pub invert_y: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -33,6 +53,28 @@ pub struct Config {
 struct FileConfig {
     #[serde(default)]
     paths: FilePaths,
+    #[serde(default, rename = "rendimiento")]
+    performance: FilePerformance,
+    #[serde(default, rename = "teclas")]
+    keys: BTreeMap<String, String>,
+    #[serde(default, rename = "raton")]
+    mouse: FileMouse,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileMouse {
+    #[serde(rename = "sensibilidad")]
+    sensitivity: Option<f32>,
+    #[serde(rename = "invertir_y")]
+    invert_y: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePerformance {
+    #[serde(rename = "perfil")]
+    profile: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -50,9 +92,23 @@ impl Config {
     /// Loads configuration from the environment and the config file.
     pub fn load() -> Result<Self> {
         let explicit = explicit_config_path(|k| std::env::var_os(k));
-        let path = explicit
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("hyper30x.toml"));
+        // The folder it runs in, the executable's own (a portable copy, or a
+        // start from another folder), then the user folder's.
+        let path = explicit.clone().unwrap_or_else(|| {
+            let here = PathBuf::from("hyper30x.toml");
+            let beside_exe = std::env::current_exe()
+                .ok()
+                .and_then(|exe| Some(exe.parent()?.join("hyper30x.toml")));
+            [
+                Some(here.clone()),
+                beside_exe,
+                default_dir("hyper30x.toml").ok(),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|p| p.is_file())
+            .unwrap_or(here)
+        });
         let file = if path.is_file() {
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
@@ -73,7 +129,26 @@ impl Config {
             }
             None => (None, FileConfig::default()),
         };
-        Self::resolve(parsed.paths, source, |k| std::env::var_os(k))
+        let mut cfg = Self::resolve(parsed.paths, source, |k| std::env::var_os(k))?;
+        cfg.profile = profile(
+            std::env::var_os("HYPER30X_PERFIL"),
+            parsed.performance.profile,
+        );
+        cfg.keys = parsed.keys;
+        cfg.mouse_sensitivity = parsed.mouse.sensitivity;
+        cfg.invert_y = parsed.mouse.invert_y;
+        Ok(cfg)
+    }
+
+    /// The file the launcher saves to: the one that was read, else
+    /// `%LOCALAPPDATA%\Hyper30X\hyper30x.toml`.
+    pub fn settings_file(&self) -> Result<PathBuf> {
+        match &self.source {
+            // `hyper30x.toml` found in the current folder.
+            Some(path) if path.is_relative() => Ok(std::env::current_dir()?.join(path)),
+            Some(path) => Ok(path.clone()),
+            None => default_dir("hyper30x.toml"),
+        }
     }
 
     fn resolve(
@@ -101,6 +176,10 @@ impl Config {
             data_dir,
             test_titles,
             source,
+            profile: None,
+            keys: BTreeMap::new(),
+            mouse_sensitivity: None,
+            invert_y: None,
         })
     }
 
@@ -131,6 +210,53 @@ fn explicit_config_path(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Opt
         .map(PathBuf::from)
 }
 
+/// Writes `settings` into the config file at `path` (`[rendimiento]`,
+/// `[raton]`, `[teclas]`), keeping its other tables such as `[paths]`;
+/// creates the file and its folder when missing. Comments are not kept.
+pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
+    use toml::{Table, Value};
+    let mut table: Table = match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Table::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let mut performance = Table::new();
+    if let Some(profile) = &settings.profile {
+        performance.insert("perfil".into(), Value::String(profile.clone()));
+    }
+    table.insert("rendimiento".into(), Value::Table(performance));
+    let mut mouse = Table::new();
+    let sensitivity = (f64::from(settings.mouse_sensitivity) * 100.0).round() / 100.0;
+    mouse.insert("sensibilidad".into(), Value::Float(sensitivity));
+    mouse.insert("invertir_y".into(), Value::Boolean(settings.invert_y));
+    table.insert("raton".into(), Value::Table(mouse));
+    let keys: Table = settings
+        .keys
+        .iter()
+        .map(|(id, key)| (id.clone(), Value::String(key.clone())))
+        .collect();
+    table.insert("teclas".into(), Value::Table(keys));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let text = format!(
+        "# Hyper30X: ajustes guardados por el lanzador (ver hyper30x.example.toml).\n\n{}",
+        toml::to_string_pretty(&table)?
+    );
+    let partial = path.with_extension("toml.partial");
+    std::fs::write(&partial, text).with_context(|| format!("writing {}", partial.display()))?;
+    std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The profile: a non-empty environment value, else the file's; trimmed and
+/// lower-cased.
+fn profile(env: Option<std::ffi::OsString>, file: Option<String>) -> Option<String> {
+    env.map(|v| v.to_string_lossy().into_owned())
+        .filter(|v| !v.trim().is_empty())
+        .or(file)
+        .map(|v| v.trim().to_lowercase())
+}
+
 fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
     let dir = root.join(sub);
     ensure_outside_repo(&dir)?;
@@ -138,14 +264,16 @@ fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// `%LOCALAPPDATA%/hyper30x/<name>` (elsewhere the XDG or home cache).
+/// `%LOCALAPPDATA%/Hyper30X/<name>` (elsewhere the XDG or home cache).
 fn default_dir(name: &str) -> Result<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("XDG_CACHE_HOME"))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("cannot determine a user directory; set HYPER30X_CACHE_DIR and HYPER30X_DATA_DIR")?;
-    Ok(base.join("hyper30x").join(name))
+        .context(
+            "cannot determine a user directory; set HYPER30X_CACHE_DIR and HYPER30X_DATA_DIR",
+        )?;
+    Ok(base.join("Hyper30X").join(name))
 }
 
 #[cfg(test)]
@@ -216,6 +344,47 @@ mod tests {
         let text = include_str!("../../../hyper30x.example.toml");
         let parsed: FileConfig = toml::from_str(text).unwrap();
         assert!(parsed.paths.game_dir.is_some());
+        assert_eq!(parsed.performance.profile.as_deref(), Some("rapido"));
+    }
+
+    #[test]
+    fn saved_settings_keep_the_paths_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hyper30x.toml");
+        std::fs::write(&path, "[paths]\ncache_dir = 'D:\\x\\cache'\n").unwrap();
+        let settings = Settings {
+            profile: Some("seguro".into()),
+            keys: BTreeMap::from([("saltar".into(), "X".into())]),
+            mouse_sensitivity: 1.25,
+            invert_y: true,
+        };
+        save_settings(&path, &settings).unwrap();
+        let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(parsed.paths.cache_dir, Some(PathBuf::from("D:\\x\\cache")));
+        assert_eq!(parsed.performance.profile.as_deref(), Some("seguro"));
+        assert_eq!(parsed.keys.get("saltar").map(String::as_str), Some("X"));
+        assert_eq!(
+            (parsed.mouse.sensitivity, parsed.mouse.invert_y),
+            (Some(1.25), Some(true))
+        );
+        // A missing file is made, folder and all.
+        let fresh = dir.path().join("nuevo").join("hyper30x.toml");
+        save_settings(&fresh, &settings).unwrap();
+        assert!(fresh.is_file());
+    }
+
+    #[test]
+    fn profile_env_overrides_file() {
+        let file = Some("rapido".to_owned());
+        assert_eq!(
+            profile(Some(" Seguro ".into()), file.clone()).as_deref(),
+            Some("seguro")
+        );
+        assert_eq!(
+            profile(Some("".into()), file.clone()).as_deref(),
+            Some("rapido")
+        );
+        assert_eq!(profile(None, None), None);
     }
 
     #[test]

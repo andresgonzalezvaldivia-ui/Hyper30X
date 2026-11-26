@@ -1,6 +1,6 @@
 [package]
 name = "hyper30x"
-description = "Command-line front end: inspect, census, convert, run."
+description = "Hyper30X: command-line front end: inspect, census, convert, run."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ hyper30x-core.workspace = true
 hyper30x-pe.workspace = true
 hyper30x-loader.workspace = true
 hyper30x-hle.workspace = true
+hyper30x-gpu.workspace = true
 hyper30x-shader = { workspace = true, features = ["host"] }
 hyper30x-game.workspace = true
 anyhow.workspace = true
@@ -20,9 +21,17 @@ memchr.workspace = true
 clap.workspace = true
 walkdir.workspace = true
 tracing.workspace = true
+eframe = { version = "0.33.3", default-features = false, features = ["glow", "default_fonts"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[bin]]
+name = "Hyper30X"
+path = "src/main.rs"
 
 [features]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,

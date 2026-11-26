@@ -1,6 +1,6 @@
 //! `gameinput.dll`: input devices from the host. Gamepads come from XInput
-//! (host slots 0-3); while none is connected, the keyboard drives one
-//! stand-in gamepad (`FALLBACK_BUTTONS`). The keyboard is a device of its own
+//! (host slots 0-3); while none is connected, the keyboard and mouse drive
+//! one stand-in gamepad with GTA V's PC layout (`controls`). The keyboard is a device of its own
 //! too. A poll thread turns host state into readings (a new one per change)
 //! and runs device callbacks on connect and disconnect.
 #![allow(non_snake_case)]
@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
+
+mod controls;
+use controls::{Controls, Mouse};
 
 /// The documented errors.
 pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
@@ -61,8 +64,8 @@ const DEVICES: usize = PADS + 2;
 const HISTORY: usize = 256;
 const POLL: Duration = Duration::from_millis(8);
 
-/// The keyboard's stand-in gamepad (virtual key, button); README lists it.
-/// Sticks: W/A/S/D left, I/J/K/L right; triggers Z and C.
+/// Scripted diagnostic keys (`HYPER30X_KEYS`) as pad buttons.
+#[cfg(feature = "diagnostics")]
 const FALLBACK_BUTTONS: [(u8, u32); 14] = [
     (0x1B, MENU), // Esc
     (0x09, VIEW), // Tab
@@ -111,30 +114,14 @@ trait Source: Send {
     fn pad(&mut self, slot: usize) -> Option<PadState>;
     /// Keys held down; none while the title's window lacks focus.
     fn keys(&mut self) -> Vec<KeyState>;
+    /// Mouse movement and buttons since the last call. With `capture` (no
+    /// pad connected and the title focused) the host holds the cursor in
+    /// the window so movement never runs out.
+    fn mouse(&mut self, _capture: bool) -> Mouse {
+        Mouse::default()
+    }
     /// Motor speeds: low frequency (left), high frequency (right).
     fn rumble(&mut self, slot: usize, low: u16, high: u16);
-}
-
-fn fallback(keys: &[KeyState]) -> PadState {
-    let on = |vk: u8| {
-        if keys.iter().any(|k| k.virtual_key == vk) {
-            1.0
-        } else {
-            0.0
-        }
-    };
-    PadState {
-        buttons: FALLBACK_BUTTONS
-            .iter()
-            .filter(|(vk, _)| on(*vk) != 0.0)
-            .fold(0, |all, (_, bit)| all | bit),
-        left_trigger: on(b'Z'),
-        right_trigger: on(b'C'),
-        left_x: on(b'D') - on(b'A'),
-        left_y: on(b'W') - on(b'S'),
-        right_x: on(b'L') - on(b'J'),
-        right_y: on(b'I') - on(b'K'),
-    }
 }
 
 /// Two pads as one: buttons of both, and of each axis and trigger the one
@@ -220,7 +207,7 @@ fn kind(index: usize) -> u32 {
 impl Device {
     fn new(index: usize) -> Device {
         let mut id = [0; 32];
-        id[..7].copy_from_slice(b"hyper30x");
+        id[..8].copy_from_slice(b"hyper30x");
         id[31] = index as u8 + 1;
         let info = DeviceInfo {
             size: size_of::<DeviceInfo>() as u32,
@@ -351,11 +338,16 @@ struct State {
     pending: Vec<Event>,
     /// Device callbacks running now: token and thread.
     running: Vec<(u64, ThreadId)>,
+    /// The stand-in pad's keys (GTA V's, or the user's) and its on foot /
+    /// vehicle set.
+    controls: Controls,
 }
 
 pub struct Hub {
     object: Object,
     devices: [Device; DEVICES],
+    /// The key that lets the mouse go (`soltar_raton`).
+    release: u8,
     /// Apart from the state: XInput can be slow, and the title reads
     /// readings every frame.
     source: Mutex<Box<dyn Source>>,
@@ -384,13 +376,14 @@ fn now() -> u64 {
 }
 
 impl Hub {
-    fn new(source: Box<dyn Source>, one_pad: bool) -> &'static Hub {
+    fn new(source: Box<dyn Source>, one_pad: bool, controls: Controls) -> &'static Hub {
         let hub = Box::into_raw(Box::new(Hub {
             object: Object {
                 vtable: &INPUT,
                 hub: std::ptr::null(),
             },
             devices: std::array::from_fn(Device::new),
+            release: controls.release,
             source: Mutex::new(source),
             one_pad,
             state: Mutex::new(State {
@@ -398,6 +391,7 @@ impl Hub {
                 callbacks: Vec::new(),
                 pending: Vec::new(),
                 running: Vec::new(),
+                controls,
             }),
             returned: Condvar::new(),
         }));
@@ -412,8 +406,8 @@ impl Hub {
     }
 
     /// A hub over the host's input, polled from now on.
-    fn start(source: Box<dyn Source>) -> &'static Hub {
-        let hub = Hub::new(source, one_pad());
+    fn start(source: Box<dyn Source>, controls: Controls) -> &'static Hub {
+        let hub = Hub::new(source, one_pad(), controls);
         hub.poll();
         std::thread::spawn(move || {
             loop {
@@ -430,12 +424,17 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys) = {
+        let (pads, keys, mouse) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            (pads, source.keys())
+            let any_pad = pads.iter().any(Option::is_some);
+            let keys = source.keys();
+            let release = keys.iter().any(|k| k.virtual_key == self.release);
+            // With one pad the keyboard and mouse always feed it.
+            let mouse = source.mouse((self.one_pad || !any_pad) && !release);
+            (pads, keys, mouse)
         };
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys);
+        let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
         self.deliver(events);
     }
 
@@ -481,11 +480,12 @@ impl State {
         one_pad: bool,
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
+        mouse: Mouse,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+            let pad = pads.into_iter().flatten().fold(self.controls.pad(&keys, mouse), merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
@@ -494,7 +494,7 @@ impl State {
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
-        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+        let fallback = (!any_pad).then(|| Value::Pad(self.controls.pad(&keys, mouse)));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -566,7 +566,7 @@ fn host() -> Box<dyn Source> {
     Box::new(Nothing)
 }
 
-static HUB: LazyLock<&'static Hub> = LazyLock::new(|| Hub::start(host()));
+static HUB: LazyLock<&'static Hub> = LazyLock::new(|| Hub::start(host(), Controls::load()));
 
 type This = *const Object;
 type Out = *mut *const c_void;
@@ -854,7 +854,10 @@ extern "system" fn unregister_callback(this: This, token: u64, timeout: u64) -> 
             return true;
         }
         state = match deadline {
-            None => hub.returned.wait(state).unwrap_or_else(PoisonError::into_inner),
+            None => hub
+                .returned
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner),
             Some(deadline) => {
                 let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                     return false;
@@ -1119,9 +1122,12 @@ pub(crate) fn module() -> HleModule {
 mod host {
     use std::time::{Duration, Instant};
 
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW,
+        GetAsyncKeyState, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+        VK_XBUTTON1, VK_XBUTTON2,
     };
     use windows_sys::Win32::UI::Input::XboxController::{
         XINPUT_GAMEPAD, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK,
@@ -1132,7 +1138,8 @@ mod host {
         XInputSetState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
+        GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        SetCursorPos,
     };
 
     use super::*;
@@ -1177,6 +1184,8 @@ mod host {
     #[derive(Default)]
     pub(super) struct Host {
         empty_until: [Option<Instant>; PADS],
+        /// The cursor was held at the window's centre last poll.
+        captured: bool,
     }
 
     impl Source for Host {
@@ -1200,7 +1209,9 @@ mod host {
             #[cfg(feature = "diagnostics")]
             if slot == 0 {
                 for vk in scripted() {
-                    if let Some(&(_, button)) = super::FALLBACK_BUTTONS.iter().find(|(key, _)| *key == vk) {
+                    if let Some(&(_, button)) =
+                        super::FALLBACK_BUTTONS.iter().find(|(key, _)| *key == vk)
+                    {
                         pad.buttons |= button;
                     }
                 }
@@ -1233,6 +1244,51 @@ mod host {
                     ..Default::default()
                 })
                 .collect()
+        }
+
+        /// Hyper30X: the mouse as a camera. While captured the cursor goes
+        /// back to the window's centre every poll and its offset is the
+        /// movement; the release key (`soltar_raton`, Alt) or another window
+        /// lets it go: the hub then asks with `capture` false.
+        fn mouse(&mut self, capture: bool) -> Mouse {
+            let held = |vk: u16| {
+                // SAFETY: plain query.
+                unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+            };
+            // SAFETY: plain query.
+            let window = unsafe { GetForegroundWindow() };
+            // SAFETY: plain query; a null window is not iconic.
+            let capture = capture && focused() && unsafe { IsIconic(window) } == 0;
+            let mut rect = RECT::default();
+            // SAFETY: room for the rectangle.
+            if !capture || unsafe { GetWindowRect(window, &mut rect) } == 0 {
+                self.captured = false;
+                return Mouse::default();
+            }
+            let centre = ((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+            let mut at = POINT::default();
+            // SAFETY: room for the point.
+            let read = unsafe { GetCursorPos(&mut at) } != 0;
+            let (dx, dy) = if self.captured && read {
+                (at.x - centre.0, at.y - centre.1)
+            } else {
+                (0, 0)
+            };
+            // SAFETY: plain call.
+            unsafe { SetCursorPos(centre.0, centre.1) };
+            if !self.captured {
+                tracing::info!("Hyper30X: raton capturado (la tecla de soltar el raton lo suelta)");
+            }
+            self.captured = true;
+            Mouse {
+                dx: dx as f32,
+                dy: dy as f32,
+                left: held(VK_LBUTTON),
+                right: held(VK_RBUTTON),
+                middle: held(VK_MBUTTON),
+                x1: held(VK_XBUTTON1),
+                x2: held(VK_XBUTTON2),
+            }
         }
 
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
@@ -1287,13 +1343,15 @@ mod host {
             .collect()
     }
 
-    /// The foreground window is one of ours (the title's or our fallback).
+    /// The foreground window is one of ours (the title's or our fallback),
+    /// not the Hyper30X console.
     fn focused() -> bool {
         let mut process = 0;
         // SAFETY: plain queries; a null window gives process 0.
         unsafe {
-            GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
-            process == GetCurrentProcessId()
+            let window = GetForegroundWindow();
+            GetWindowThreadProcessId(window, &mut process);
+            process == GetCurrentProcessId() && window != GetConsoleWindow()
         }
     }
 
@@ -1357,7 +1415,7 @@ mod tests {
 
     fn fake_with(one_pad: bool) -> (&'static Hub, Arc<Mutex<FakeHost>>) {
         let host = Arc::new(Mutex::new(FakeHost::default()));
-        let hub = Hub::new(Box::new(Fake(Arc::clone(&host))), one_pad);
+        let hub = Hub::new(Box::new(Fake(Arc::clone(&host))), one_pad, Controls::default());
         hub.poll();
         (hub, host)
     }
@@ -1561,14 +1619,13 @@ mod tests {
         assert_eq!(got[..4], keys[..]);
         release(r);
 
+        // GTA V on foot: W forward, Enter A, C look behind; L is nothing.
         let r = current(hub, GAMEPAD_KIND, FALLBACK).unwrap();
         assert_eq!(
             pad(r),
             PadState {
-                buttons: A,
+                buttons: A | RIGHT_STICK,
                 left_y: 1.0,
-                right_x: 1.0,
-                right_trigger: 1.0,
                 ..Default::default()
             }
         );
@@ -1663,7 +1720,16 @@ mod tests {
         let mut token = 0;
         let context = (&raw const hub.object).cast_mut().cast();
         assert_eq!(
-            register(&hub.object, std::ptr::null(), GAMEPAD_KIND, 1, 0, context, Some(slow), &mut token),
+            register(
+                &hub.object,
+                std::ptr::null(),
+                GAMEPAD_KIND,
+                1,
+                0,
+                context,
+                Some(slow),
+                &mut token
+            ),
             S_OK
         );
         host.lock().unwrap().pads[1] = Some(PadState::default());
@@ -1672,7 +1738,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let unregister = slot::<extern "system" fn(This, u64, u64) -> bool, _>(&hub.object, 0x68);
-        assert!(!unregister(&hub.object, token, 5000), "times out while it runs");
+        assert!(
+            !unregister(&hub.object, token, 5000),
+            "times out while it runs"
+        );
         let leave = std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(50));
             LEAVE.store(true, Ordering::SeqCst);

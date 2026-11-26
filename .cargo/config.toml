@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Hyper30X already needs AVX2; x86-64-v3 (AVX2, FMA, BMI2, every AMD Zen and
+# Intel Haswell or later) lets the compiler use it everywhere.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v3"]

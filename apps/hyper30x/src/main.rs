@@ -1,17 +1,40 @@
-//! `hyper30x`: the command-line front end.
+//! `Hyper30X`: the command-line front end.
+//!
+//! Started without arguments (a double click) it opens the launcher window
+//! (`gui`): pick the title's exe, the keys, the profile, and play; the game
+//! then runs in a console of its own titled Hyper30X with the whole log.
 //!
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
 
 mod census;
+mod gui;
 mod inspect;
+mod logo;
+mod profile;
+mod releases;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
 mod shader;
+mod title;
 mod translate;
 #[cfg(windows)]
 mod warm;
+
+/// Switchable graphics: the drivers of laptops with an integrated and a
+/// dedicated GPU read these from the executable and run it on the dedicated
+/// one (NVIDIA Optimus, AMD PowerXpress). `build.rs` exports them.
+#[cfg(windows)]
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+#[used]
+pub static NvOptimusEnablement: u32 = 1;
+#[cfg(windows)]
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+#[used]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
 
 use std::path::PathBuf;
 
@@ -20,9 +43,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
 #[command(
-    name = "hyper30x",
+    name = "Hyper30X",
     version,
-    about = "Run an Xbox Series title natively on Windows"
+    about = "Hyper30X: run an Xbox Series title natively on Windows"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -180,12 +203,34 @@ enum Console {
 }
 
 fn main() -> Result<()> {
+    // A double click: the launcher window, without the console Windows made.
+    if std::env::args_os().len() == 1 {
+        console::release();
+        return gui::run();
+    }
+    let asked = hyper30x_core::Config::load().ok().and_then(|c| c.profile);
+    // SAFETY: first thing in `main`, before any other thread exists.
+    let applied = unsafe { profile::apply(asked.as_deref()) };
+    let own_console = console::open();
+    let result = start(&applied);
+    if let Err(e) = &result {
+        eprintln!("\nHyper30X: error: {e:#}");
+    }
+    if own_console {
+        console::wait_for_enter();
+    }
+    result
+}
+
+fn start(applied: &profile::Applied) -> Result<()> {
     hyper30x_core::logging::init("info");
     // The audio recorder `run` starts for `HYPER30X_AUDIO_CAPTURE`.
     #[cfg(all(windows, feature = "diagnostics"))]
     if hyper30x_hle::modules::audio::capture::child() {
         return Ok(());
     }
+    console::banner();
+    console::status(applied);
     let cli = Cli::parse();
     match cli.command {
         Command::Inspect {
@@ -213,7 +258,10 @@ fn main() -> Result<()> {
             warm,
         } => {
             // `HYPER30X_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
-            if let Some(n) = std::env::var("HYPER30X_VIEW_LIMIT").ok().and_then(|v| v.parse().ok()) {
+            if let Some(n) = std::env::var("HYPER30X_VIEW_LIMIT")
+                .ok()
+                .and_then(|v| v.parse().ok())
+            {
                 hyper30x_shader::emit::set_view_heap_limit(n);
             }
             let wave = translate::host_wave::select(
@@ -228,7 +276,13 @@ fn main() -> Result<()> {
         }
         Command::Shaders { paths, jobs, list } => translate::precompile(paths, jobs, list),
         #[cfg(windows)]
-        Command::Warm { jobs, limit, again, used, these } => warm::run(jobs, limit, again, used, these),
+        Command::Warm {
+            jobs,
+            limit,
+            again,
+            used,
+            these,
+        } => warm::run(jobs, limit, again, used, these),
         Command::Run {
             exe,
             unimplemented,
@@ -276,6 +330,238 @@ fn show_config() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The file Hyper30X remembers the last chosen exe in.
+/// The exe picked last time, if it is still there.
+fn last_exe() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(last_exe_file()?).ok()?;
+    Some(PathBuf::from(text.trim())).filter(|exe| exe.is_file())
+}
+
+fn last_exe_file() -> Option<PathBuf> {
+    hyper30x_core::Config::load()
+        .ok()
+        .map(|c| c.data_dir.join("hyper30x-last-exe.txt"))
+}
+
+/// Asks for the title's exe in a "Selecciona el exe" window, starting in
+/// the folder of the last pick (or `game_dir`). `None` when cancelled.
+#[cfg(windows)]
+fn pick_exe() -> Result<Option<PathBuf>> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let last = last_exe_file().and_then(|f| std::fs::read_to_string(f).ok());
+    let start = last
+        .as_deref()
+        .map(|l| PathBuf::from(l.trim()))
+        .and_then(|p| p.parent().map(PathBuf::from))
+        .filter(|d| d.is_dir())
+        .or_else(|| hyper30x_core::Config::load().ok()?.game_dir)
+        .map(|d| wide(&d.display().to_string()));
+    // Filter pairs, each NUL-terminated, the list ends with a second NUL.
+    let filter: Vec<u16> = "Ejecutable del juego (*.exe)\0*.exe\0Todos los archivos\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title = wide("Hyper30X - Selecciona el exe del juego");
+    let mut file = vec![0u16; 4096];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: filter.as_ptr(),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        lpstrInitialDir: start.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
+        lpstrTitle: title.as_ptr(),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    println!("Hyper30X: selecciona el exe del juego en la ventana...");
+    // SAFETY: every buffer the dialog reads or writes lives through the call.
+    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+        return Ok(None);
+    }
+    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+    let exe = PathBuf::from(String::from_utf16_lossy(&file[..len]));
+    if let Some(f) = last_exe_file() {
+        let _ = f.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(f, exe.display().to_string());
+    }
+    Ok(Some(exe))
+}
+
+#[cfg(not(windows))]
+fn pick_exe() -> Result<Option<PathBuf>> {
+    anyhow::bail!("the exe picker needs Windows; use: Hyper30X run <exe> --execute")
+}
+
+/// The console Hyper30X logs to.
+mod console {
+    /// Gives the process a console titled Hyper30X (creating one when
+    /// started without). True when the console is ours alone, i.e. it
+    /// closes with us and should wait before it does.
+    #[cfg(windows)]
+    pub fn open() -> bool {
+        use windows_sys::Win32::System::Console::{
+            AllocConsole, GetConsoleProcessList, GetConsoleWindow, SetConsoleTitleW,
+        };
+        let title: Vec<u16> = "Hyper30X".encode_utf16().chain([0]).collect();
+        let mut ids = [0u32; 2];
+        // SAFETY: plain calls; the title is NUL-terminated and the list has room for 2.
+        unsafe {
+            if GetConsoleWindow().is_null() {
+                AllocConsole();
+            }
+            SetConsoleTitleW(title.as_ptr());
+            repair_standard_handles();
+            GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1
+        }
+    }
+
+    /// A standard handle that is no console, file or pipe (a parent handed
+    /// down one that names something else: writing to it fails, and a failed
+    /// `eprintln!` in a call from the title ends the process) is replaced by
+    /// the console's own. A redirection to a file or pipe stays.
+    #[cfg(windows)]
+    fn repair_standard_handles() {
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_UNKNOWN, GetFileType,
+            OPEN_EXISTING,
+        };
+        use windows_sys::Win32::System::Console::{
+            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+        };
+        for (which, device) in [
+            (STD_INPUT_HANDLE, "CONIN$"),
+            (STD_OUTPUT_HANDLE, "CONOUT$"),
+            (STD_ERROR_HANDLE, "CONOUT$"),
+        ] {
+            let name: Vec<u16> = device.encode_utf16().chain([0]).collect();
+            // SAFETY: plain calls on handles we only query, and a
+            // NUL-terminated device name.
+            unsafe {
+                let handle = GetStdHandle(which);
+                let broken = handle.is_null()
+                    || handle == INVALID_HANDLE_VALUE
+                    || GetFileType(handle) == FILE_TYPE_UNKNOWN;
+                if !broken {
+                    continue;
+                }
+                let console = CreateFileW(
+                    name.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                if console != INVALID_HANDLE_VALUE {
+                    SetStdHandle(which, console);
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn open() -> bool {
+        false
+    }
+
+    /// Lets go of a console Windows made for this process alone (a double
+    /// click): the launcher is a window, not a console. A console shared with
+    /// a terminal stays.
+    #[cfg(windows)]
+    pub fn release() {
+        use windows_sys::Win32::System::Console::{
+            FreeConsole, GetConsoleProcessList, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+            STD_OUTPUT_HANDLE, SetStdHandle,
+        };
+        let mut ids = [0u32; 2];
+        // SAFETY: plain calls; the list has room for 2.
+        unsafe {
+            if GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 {
+                FreeConsole();
+                // The standard handles still name the console just let go:
+                // a child given them (the game, Explorer) fails to start
+                // (os error 6 or 50). None at all: a child with a console of
+                // its own gets that console's.
+                for handle in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+                    SetStdHandle(handle, std::ptr::null_mut());
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn release() {}
+
+    pub fn banner() {
+        println!(
+            r"
+  _   _                       _____  _____ __  __
+ | | | |_   _ _ __   ___ _ __|___ / / _ \ \/ /
+ | |_| | | | | '_ \ / _ \ '__| |_ \| | | \  /
+ |  _  | |_| | |_) |  __/ |   ___) | |_| /  \
+ |_| |_|\__, | .__/ \___|_|  |____/ \___/_/\_\
+        |___/|_|          v{}
+
+ Teclas (sin mando): las de GTA V en PC, o las tuyas del lanzador
+   A pie   WASD mover · raton camara · clic izq disparar · clic der apuntar
+           Shift correr · Espacio saltar · R recargar · F subir al vehiculo
+           Q cubrirse · Ctrl sigilo · Tab armas · E interactuar · C mirar atras
+           Z radar/personajes
+   Coche   W acelerar · S frenar · A/D girar · Espacio freno de mano
+           Shift pedalear/impulso · R camara cinematica · F bajar
+           E claxon · H luces · Q radio · clic disparar
+   Siempre Bloq Mayus habilidad especial · Esc/P/M pausa · V camara
+           flechas telefono · Alt suelta el raton
+           F2 cambia a pie/coche si se desincroniza
+",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+
+    /// The GPU in use and the performance profile.
+    pub fn status(applied: &crate::profile::Applied) {
+        use hyper30x_gpu::adapter::{preferred_gpu, vendor_name};
+        match preferred_gpu() {
+            Some(gpu) => println!(
+                " GPU      {} ({}, {} MB)",
+                gpu.name,
+                vendor_name(gpu.vendor),
+                gpu.memory_mb
+            ),
+            None => {
+                println!(" GPU      ninguna con Direct3D 12 nivel 12_0; se usara la de Windows")
+            }
+        }
+        let (name, other) = match applied.profile {
+            crate::profile::Profile::Fast => ("rapido", "HYPER30X_PERFIL=seguro para el seguro"),
+            crate::profile::Profile::Safe => ("seguro", "sin las vias mas nuevas"),
+        };
+        println!(
+            " Perfil   {name}: {} ajustes de rendimiento ({other})",
+            applied.set.len() + applied.kept.len()
+        );
+        if !applied.kept.is_empty() {
+            println!("          tuyos: {}", applied.kept.join(", "));
+        }
+        if let Some(other) = &applied.unknown {
+            println!(" Aviso    perfil \"{other}\" desconocido; uso el rapido");
+        }
+        println!();
+    }
+
+    /// Keeps a console we opened readable after the run ends.
+    pub fn wait_for_enter() {
+        println!("\nHyper30X: termino. Pulsa Enter para cerrar.");
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+    }
 }
 
 /// Paths given on the command line, or the configured game + test titles.

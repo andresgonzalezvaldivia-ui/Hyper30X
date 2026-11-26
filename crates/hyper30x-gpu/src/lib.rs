@@ -12,8 +12,8 @@
 //! descriptor heaps, [`root`] root signatures, [`query`] query heaps,
 //! [`signature`] command signatures, [`pipeline`] pipeline states,
 //! [`frame`] frame pacing, [`object`] what all console graphics objects
-//! share, [`console`] which console model the title sees. Planned:
-//! `present` (swap chain).
+//! share, [`console`] which console model the title sees, [`adapter`] the
+//! host GPU it all runs on. Planned: `present` (swap chain).
 
 #[cfg(windows)]
 mod ambient;
@@ -23,6 +23,7 @@ mod lightprobe;
 mod texlate;
 #[cfg(windows)]
 mod texstore;
+pub mod adapter;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod capture;
 #[cfg(windows)]
