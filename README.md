@@ -1,168 +1,232 @@
-# Hyper30X on an RX 7900 XTX
+# Hyper30X
 
-A fork of [Hyper30X](https://github.com/Marvisak/VIctory), a compatibility layer
-that runs an Xbox Series title natively on Windows from files the user supplies.
+Hyper30X ejecuta un título de Xbox Series de forma nativa en Windows, a partir
+de archivos que aporta el usuario. El código x86-64 del título corre tal cual
+dentro del proceso; Hyper30X pone debajo la plataforma (cargador, servicios
+del sistema, Direct3D 12 y un recompilador de shaders de la GPU de la consola
+a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 
-## The goal
+**Este repositorio no contiene archivos, código ni recursos de ningún juego.**
+Necesitas tu propia copia. No está afiliado ni respaldado por el
+desarrollador o el editor del juego.
 
-**A stable 30 fps or more without ray tracing, then as high a frame rate and as
-low frame times as the PC allows**, on an AMD RX 7900 XTX first and on PCs with
-32 GB (later 16 GB) of RAM.
+## Estado (2026-11-26, versión 0.4.0)
 
-The way there is **porting, not emulating**: patching the title's renderer so it
-behaves the way a PC renderer does, rather than having the layer watch and copy
-the console's shared memory every frame. Shaders are translated ahead of time
-into a versioned store that is kept between builds. Ray tracing stays optional
-and off by default. The picture comes after the frame rate: texture pop-in and
-lighting that is too bright or too dark when walking indoors are next in line.
-
-**This repository contains no game files, code or assets.** You need your own
-copy of the game. It is not affiliated with or endorsed by the game's developer
-or publisher.
-
-## Where it stands (2026-11-26)
-
-Tested on one machine only: Windows 11, Intel i9-12900K, 64 GB RAM, Radeon
-RX 7900 XTX, ray tracing off.
+Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
+equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
+rayos):
 
 | | |
 |---|---|
-| City street, Series S profile, renderer patches 1, 2, 5, 6 and 7 on | about 45 ms a frame (about 22 fps, 44.9 ms in run merge-5) |
-| Same, patches 1, 2, 5 and 6 | 45.6 ms, p95 47 ms |
-| Same, patches 1, 2 and 5 | 47.3 ms (about 21 fps), p95 49 ms |
-| Series X profile, patches 1+2 | about 53 ms (about 19 fps) |
-| Same scene before the patches | 57-75 ms (13-17 fps) |
-| Shaders the title uses that translate | all of them (25,790 of 25,985; the rest are unused geometry shaders) |
-| Memory | about 30 GB of private memory, 10.5 GB of VRAM: **64 GB of RAM recommended** for now |
+| Calle de la ciudad, perfil Series S, parches del renderizador 1, 2, 5, 6 y 7 | ~45 ms por frame (~22 fps) |
+| Perfil Series X, parches 1 y 2 | ~53 ms (~19 fps) |
+| La misma escena sin los parches | 57-75 ms (13-17 fps) |
+| Shaders que se traducen | todos los que usa el título (25.790 de 25.985; el resto son de geometría que no se usa) |
+| Memoria | ~30 GB privados y 10,5 GB de VRAM: **se recomiendan 64 GB de RAM** por ahora |
 
-It started at 280 ms a frame in the same scenes three days earlier. What sets
-the frame now is the one thread that submits the title's work to the card
-(about 40 ms); the card itself needs about 36 ms and now waits about 7 ms a frame with nothing queued.
+Problemas conocidos:
 
-### Renderer patches (off by default while they are tested)
+- Árboles, señales y objetos lejanos parpadean en algunos sitios.
+- La luz es demasiado fuerte o débil tras entrar en interiores hasta que pasa
+  un rato; las habitaciones con poca luz directa salen oscuras sin trazado de
+  rayos.
+- Las texturas de lo que acaba de aparecer llegan tarde mientras el juego carga.
+- La primera partida de una versión nueva da tirones mientras el driver crea
+  pipelines: usa **Preparar el juego** antes.
 
-| Switch | What it does |
-|---|---|
-| `HYPER30X_PORT_CONSTANTS=1` | The title's 174 MB constants heap is read by the card where the title writes it: no uploads, no fills |
-| `HYPER30X_PORT_DESCRIPTORS=1` | The title's descriptor-table stores are patched (byte-checked) to report the slots they write, instead of a scan of ~600,000 slots a frame |
-| `HYPER30X_PORT_CBV=1` | Translated shaders read constant buffers in place as raw bytes (~22,000 fills a frame to none; -4.7 ms) |
-| `HYPER30X_PORT_GUARD=1` | The write guards' lock is shared by faults and refreshes, with a claim per 64 KiB block; the submission's planning runs beside it (title threads' waits 29 ms to ~2 ms a frame; -2 ms) |
-| `HYPER30X_PORT_JOURNAL=1` | The heaps' records are asked for at the title's submit, and the journal's notes are split into 64 parts with locks of their own (the submit thread's waits ~5 ms + 1 ms to ~0.3 ms; -1 to -3 ms) |
+## Requisitos
 
-### Other switches
+- Windows 10/11 x64.
+- CPU con AVX2 (Intel Haswell / AMD Zen o posterior).
+- GPU Direct3D 12 con shader model 6.6 y mesh shaders (NVIDIA RTX 20 o
+  posterior, AMD RX 6000 o posterior).
+- 32 GB de RAM como mínimo (64 GB recomendados). Si `crashes.log` da el error
+  1455 de Windows, cierra otros programas o aumenta el archivo de paginación.
+- Rust (la versión fijada en `rust-toolchain.toml`) y las herramientas de
+  compilación de MSVC para compilarlo.
 
-| Switch | What it does |
-|---|---|
-| `--console series-s` | The Series S profile: 1080p output, about 5 ms faster, a softer picture |
-| `HYPER30X_OUTPUT=1920x1080` | The title renders to that output size itself (Series X profile; about 16 ms less card time) |
-| `HYPER30X_FRAME_INTERVAL_MS=16.667` | Lets the title go above 30 fps (menus and videos reach 60; the game's clock stays right) |
-| `HYPER30X_AMBIENT_SETTLE` | How fast light settles after walking indoors (on by default, `250,3`; `0` turns it off) |
-| `HYPER30X_TEXTURE_STORE=1` | Converted textures kept between runs (about 8 ms a frame for now: off) |
-
-What is known to be wrong:
-
-- Trees, signs and far objects flicker in the distance in some places.
-- Lighting is too bright or too dark after walking indoors, until the title has
-  run for a while; rooms with little direct light are too dark without `-RayTracing`.
-- Textures of what just came into view appear late while the title streams.
-- The first run of a new build stutters while the driver makes pipelines
-  (`hyper30x warm` makes them ahead).
-- Recording a frame in the world makes the title's own watchdog end it.
-
-## How to run it
-
-You need Windows 10/11 x64, a CPU with AVX2, a Direct3D 12 GPU with shader
-model 6.6 and mesh shaders, Rust (the toolchain is pinned), the MSVC build
-tools, and your own dump of the title.
+## Empezar
 
 ```powershell
-git clone https://github.com/avatarmanz/VIctory-7900XTX
-cd Hyper30X-7900XTX
-copy hyper30x.example.toml hyper30x.toml      # then set your paths, outside this folder
-cargo build --locked --profile diag -p hyper30x --features diagnostics
-scripts\play.ps1 -Exe <path of your copy's executable>
+cargo build --release -p hyper30x
 ```
 
-`scripts\play.ps1 -Safe` leaves out the newest, faster ways; try it first when
-something is wrong. `-RayTracing` turns the title's ray-traced indirect light on.
+Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**:
 
-For PC FSR 4.1.2, set `[paths].fidelityfx_dir` in `hyper30x.toml` or
-`HYPER30X_FIDELITYFX_DIR` to the folder containing AMD's signed
-`amd_fidelityfx_upscaler_dx12.dll`. Use the DirectX 12 upscaler in
-`Kits/FidelityFX/signedbin`. [AMD FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.4.0/Kits/FidelityFX/signedbin)
+- **Jugar**:
+  - Elige el exe del juego (se recuerda). Solo acepta juegos de Xbox: el exe
+    tiene que estar en el `MicrosoftGame.config` de su carpeta.
+  - **Rendimiento**: perfil rápido o seguro, y la GPU que se usará.
+  - **Pantalla**: pantalla completa o ventana, y la resolución. La automática
+    es la mayor resolución del juego que cabe en tu pantalla.
+  - **Preparar el juego**: traduce todos los shaders y crea los pipelines que
+    ya usaste, para que la carga no se atasque. Una vez al instalar o
+    actualizar Hyper30X o el driver; tarda unos minutos.
+  - **JUGAR**: el juego arranca en su propia consola **Hyper30X** con todo el
+    registro. Al terminar, la consola espera a que pulses Enter.
+- **Teclas**: todas las teclas, con las de GTA V en PC por defecto. Haz clic en
+  una y pulsa la nueva; para un botón del ratón, haz clic con él sobre la
+  tecla. Clic derecho la devuelve a la de GTA V. También la sensibilidad y la
+  inversión del ratón.
+- **Versiones**: qué trae cada versión.
+- **Ajustes**: dónde están el archivo de ajustes, la caché y las partidas.
 
-`scripts\play.ps1 -Exe <path> -Fsr4K quality` selects 2560×1440 input for
-the retail 1.0.2.1 Series X 4K SDR profile. `balanced` selects 2258×1270
-and `performance` selects 1920×1080. All three output 3840×2160. With
-`hyper30x run` directly, set `HYPER30X_FSR_4K` to the preset name.
-The log reports the provider at context creation and the actual input and
-output sizes at the first successful temporal dispatch. The title profile
-and PC FidelityFX bridge were ported from [DexNom/VIctory](https://github.com/DexNom/VIctory/commit/ab34a8b21477c94da2a6cf07249138e8bc84602e).
+El logo de Hyper30X (un hexágono cian-violeta con una H en cursiva y tres
+líneas de velocidad) es el icono del ejecutable y de la ventana; se dibuja
+desde [logo.rs](apps/hyper30x/src/logo.rs).
 
-On a hybrid-graphics PC, the runtime and offline pipeline checks prefer a
-high-performance adapter with Shader Model 6.6. The runtime logs its adapter
-name, PCI vendor and device IDs, and dedicated VRAM. Set
-`HYPER30X_D3D12_ADAPTER` to a zero-based DXGI index or part of the adapter's
-name to select it explicitly. With the launcher, pass
-`-More @{HYPER30X_D3D12_ADAPTER='NVIDIA'}`.
+### Carpetas y configuración
 
-Before the first run, ahead of time (both can be stopped and go on later):
+- Caché (shaders traducidos, pipelines, imagen preparada del título):
+  `%LOCALAPPDATA%\Hyper30X\cache`. Partidas, ajustes del título y
+  `crashes.log`: `%LOCALAPPDATA%\Hyper30X\data`.
+- Configuración opcional: `hyper30x.toml` en la carpeta actual, junto a
+  `Hyper30X.exe` o en `%LOCALAPPDATA%\Hyper30X\` (copia
+  [hyper30x.example.toml](hyper30x.example.toml)). Ahí se guardan también
+  las teclas, el ratón, el perfil y la pantalla del lanzador. Por ejemplo,
+  para tener la caché y las partidas en otro disco:
+
+  ```toml
+  [paths]
+  cache_dir = 'D:\Hyper30X-data\cache'
+  data_dir = 'D:\Hyper30X-data\data'
+  ```
+
+  Las variables `HYPER30X_GAME_DIR`, `HYPER30X_CACHE_DIR`, `HYPER30X_DATA_DIR`
+  y `HYPER30X_CONFIG` mandan sobre el archivo.
+- Ninguna ruta de datos puede estar dentro del código fuente (el marcador
+  `.hyper30x-root`); ver [docs/asset-policy.md](docs/asset-policy.md).
+
+## Controles
+
+Con un mando XInput se usa el mando. El juego ve siempre **un solo mando**,
+alimentado a la vez por el teclado, el ratón y cualquier mando conectado
+(`HYPER30X_ONE_PAD=0` lo desactiva). El teclado y el ratón siguen el esquema
+de **GTA V en PC**; estas son las teclas por defecto, que puedes cambiar en el
+lanzador (**Teclas**) o en `[teclas]` del archivo de ajustes:
+
+| | Tecla → botón del mando |
+|--|--|
+| A pie | WASD mover · ratón cámara · clic izq. RT (disparar) · clic der. LT (apuntar) · Shift A (correr) · Espacio X (saltar) · R B (recargar) · F Y (subir al vehículo) · Q RB (cubrirse) · Ctrl izq. L3 (sigilo) · C / clic central R3 (mirar atrás) · E cruceta derecha (interactuar) · Z cruceta abajo (radar, personajes) |
+| Vehículo | W RT (acelerar) · S LT (frenar, marcha atrás) · A/D girar · Espacio RB (freno de mano) · Shift A (pedalear, impulso) · R B (cámara cinemática) · F Y (bajar) · E L3 (claxon) · H cruceta derecha (luces) · Q cruceta izquierda (radio) · clic izq. RB / clic der. LB (disparar desde el vehículo) |
+| Siempre | Bloq Mayús L3+R3 (habilidad especial) · Esc, P, M Menú · V View (cámara) · Tab LB (rueda de armas) · flechas cruceta (teléfono) · Enter A · Retroceso B · F2 cambia a pie / vehículo |
+
+- **Ratón**: dentro del juego es la cámara; el cursor se oculta y no sale de
+  la ventana. **Ctrl derecho** lo suelta y, al pulsarlo otra vez, lo vuelve a
+  bloquear. Cambiar de ventana también lo suelta.
+- **Pantalla**: **F11** o **Alt+Enter** cambian entre pantalla completa y
+  ventana mientras juegas.
+- Hyper30X no sabe si vas en un vehículo: **F** cambia de esquema al subir o
+  bajar; si se desincroniza, **F2** cambia sin pulsar nada en el mando.
+- `HYPER30X_MOUSE_SENS=1.5` y `HYPER30X_INVERT_Y=1` mandan sobre la
+  sensibilidad y la inversión del lanzador.
+- El juego sigue mostrando los iconos del mando de Xbox.
+
+## Rendimiento
+
+- **Resolución**: el juego dibuja a 2/3 de su resolución de salida. Con la
+  automática, una pantalla de 1280x720 ya no se dibuja a 3840x2160 para luego
+  encogerse: unas 9 veces menos píxeles. `HYPER30X_OUTPUT=1920x1080` (u otra
+  de 1280x720, 1664x936, 2560x1440, 3840x2160) la fija a mano.
+- **Perfil rápido** (por defecto): los ajustes con los que se juega en la
+  base (`HYPER30X_TEXTURE_NO_WAIT`, `HYPER30X_RELAY=2`, `HYPER30X_CARD_STEPS=2`
+  y otros doce, ver [profile.rs](apps/hyper30x/src/profile.rs)) y sus vías más
+  nuevas: `HYPER30X_THIN=1` (las llamadas de listas se apuntan y las ejecutan
+  hilos nuestros), `HYPER30X_JOIN_PARTS=8` y `HYPER30X_UPLOAD_AHEAD=1`.
+- **Perfil seguro**: sin esas tres, y con `HYPER30X_UNDER_WIDE=0` y
+  `HYPER30X_LAND_ECHO=0`. Es lo primero que probar si algo va mal. Elígelo en
+  el lanzador, con `HYPER30X_PERFIL=seguro` o con `perfil = "seguro"` en
+  `[rendimiento]`. Una variable que pongas tú manda sobre el perfil.
+- **GPU**: se usa la de alto rendimiento con shader model 6.6 (en portátiles,
+  la dedicada); `HYPER30X_D3D12_ADAPTER` elige otra por su número o parte de
+  su nombre.
+
+Otros interruptores:
+
+| Variable | Qué hace |
+|---|---|
+| `HYPER30X_PORT_CONSTANTS=1`, `_DESCRIPTORS=1`, `_CBV=1`, `_GUARD=1`, `_JOURNAL=1` | parches del renderizador, apagados mientras se prueban (ver la tabla de Estado) |
+| `--console series-s` | perfil Series S: salida 1080p, ~5 ms más rápido, imagen más suave |
+| `HYPER30X_FRAME_INTERVAL_MS=16.667` | deja pasar de 30 fps (menús y vídeos a 60) |
+| `HYPER30X_RENDER_SCALE=1.0` | escala de render del propio juego, de 0,5 a 1,0 (2/3 por defecto) |
+| `HYPER30X_FSR_4K=quality` | FSR 4.1.2 a 3840x2160 (`balanced`, `performance`); necesita `[paths].fidelityfx_dir` con el `amd_fidelityfx_upscaler_dx12.dll` firmado de AMD |
+| `HYPER30X_BVH_BUILDER=1` | luz indirecta con trazado de rayos: interiores iluminados, un tercio más lento |
+| `HYPER30X_TEXTURE_STORE=1` | texturas convertidas guardadas entre partidas |
+| `HYPER30X_PANEL=1` | panel en pantalla con fps, GPU, VRAM, CPU y RAM |
+
+Cada interruptor `HYPER30X_*` se describe en un comentario donde se lee. Las
+mediciones y sus razones están en [docs/findings.md](docs/findings.md).
+
+## Línea de comandos
+
+```
+Hyper30X run <exe> [--execute] [--console series-x|series-s] [-- <argumentos del título>]
+Hyper30X prepare <exe>          # shaders + pipelines antes de jugar
+Hyper30X shaders [rutas...]     # todos los shaders a la caché
+Hyper30X warm [--used]          # pipelines por adelantado (los que usaste)
+Hyper30X config
+Hyper30X inspect <exe|dll> [--imports] [--exports]
+Hyper30X census [rutas...] [--missing] [--strict]
+Hyper30X translate [rutas...] [--validate] [--pipelines] [--list] [--jobs N]
+```
+
+## Depuración
+
+Una versión release no lleva ayudas de depuración. Para incluirlas:
 
 ```powershell
-target\diag\hyper30x.exe shaders <the shader archives>   # every shader translated, minutes
-target\diag\hyper30x.exe warm --used                     # pipelines earlier runs drew with, for a new driver or build
+cargo build --profile diag -p hyper30x --features diagnostics   # target\diag\Hyper30X.exe
 ```
 
-Commands, debugging switches and upstream's own description:
-[docs/README-fxceless.md](docs/README-fxceless.md). Every `HYPER30X_...` switch is
-described in a comment where it is read.
+| Variable | Efecto |
+|----------|--------|
+| `HYPER30X_LOG=<destino>=debug,...` | salida debug y trace |
+| `HYPER30X_STACKS=20,60` | la pila de cada hilo en esos segundos |
+| `HYPER30X_WATCH=<rva>,...` | registra un u32 del título cuando cambia |
+| `HYPER30X_KEYS=30:Enter,35:X` | pulsa teclas en esos segundos, con o sin foco |
+| `HYPER30X_CAPTURE=<dir>` | guarda frames presentados |
+| `HYPER30X_D3D12_DEBUG=1` | capa de depuración del host (`HYPER30X_D3D12_GBV=1`: validación en GPU) |
+| `HYPER30X_D3D12_DRED=1` | ante un fallo de GPU, la asignación afectada y los comandos en vuelo |
+| `HYPER30X_PIPELINE_WAIT_MS=24` | baja la espera por frame de los pipelines en segundo plano |
+| `HYPER30X_GPU_TIMING=1` | cada lista de un envío se ejecuta y se mide por separado |
+| `HYPER30X_D3D12_WARP=1` | dispositivo en el adaptador de software (lento) |
 
-## What is different here
+Grabar y reproducir un frame: [docs/replay.md](docs/replay.md). Cada
+compilación añade los fallos y los errores de GPU a `crashes.log`, en la
+carpeta de datos.
 
-In short; the reasons and the measurements are in [docs/findings.md](docs/findings.md).
+## Créditos
 
-- **List calls are written down, not carried out, on the title's threads**
-  (`HYPER30X_THIN`): eight threads of ours translate them.
-- **Submissions are prepared by a thread of ours and joined**
-  (`HYPER30X_ASYNC_SUBMIT`, `HYPER30X_JOIN_PARTS`), with what can be spread over
-  threads spread: refreshes, compares (AVX2), descriptor records, landings.
-- **What shaders wrote comes back beside the write guards**, by the dwords that
-  changed, on a thread of its own (`HYPER30X_RELAY`, `HYPER30X_LAND`).
-- **Buffer fills that need bytes still on the card are done on the card**
-  (`HYPER30X_CARD_STEPS`) instead of waiting for it.
-- **The title's writes are caught more cheaply**: one view opened at a fault,
-  blocks that rest, places in the title's code that look before they write.
-- **Textures go up on a copy queue of their own** and a slot shows one only after
-  its upload ran, which also ended a device loss that came every 15 minutes or so.
-- **Boats float**: textures that shaders write and the title's CPU reads go back
-  to title memory (from fxceless and Geckomacabre, on by default here).
-- **Frame record and replay** with per-pass times and shader variants compared
-  turn by turn ([docs/replay.md](docs/replay.md)).
+Hyper30X es una versión modificada de software libre, hecha de trabajo de
+mucha gente. La licencia GPL obliga a conservar estos avisos, y el historial de
+git conserva el orden de los cambios, sus autores y sus fechas.
 
-## Credits
-
-This is a tree of other people's work with more on top. The history is kept, and
-commits taken from elsewhere name the commit and its author.
-
-- **[Hyper30X](https://github.com/Marvisak/VIctory)** by Marvisak and its
-  contributors: the loader, the runtime services, the Direct3D 12 back end and
-  the shader recompiler.
-- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: the fork
-  this one started from, and the people whose pull requests it carries.
-- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: ray tracing fixes,
-  cube gradients, sparse textures.
+- **[VIctory](https://github.com/Marvisak/VIctory)**, de Marvisak y sus
+  colaboradores: el cargador, los servicios del sistema, el back end de
+  Direct3D 12 y el recompilador de shaders.
+- **[fxceless/victory-fork](https://github.com/fxceless/victory-fork)**: el fork
+  del que parten los siguientes, con los pull requests que reúne.
+- **[avatarmanz/VIctory-7900XTX](https://github.com/avatarmanz/VIctory-7900XTX)**:
+  el renderizador portado (parches 1-7), las llamadas de listas en hilos
+  propios, los envíos preparados aparte y la grabación y repetición de frames.
 - **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**:
-  the ambient light idea, pipeline workers, and work by romainhedouin.
+  la base de Hyper30X 0.4.0 (rama `a-publier`): arreglos para RX 9070 XT, el
+  panel, las texturas subidas en el preludio de cada envío y el puente de FSR
+  4.1.2; la idea de la luz ambiente y los hilos de pipelines, con trabajo de
+  romainhedouin.
+- **[DexNom/VIctory](https://github.com/DexNom/VIctory)**: arreglos de trazado
+  de rayos, gradientes de cubos, texturas dispersas y el perfil del título con
+  el puente de FidelityFX para PC.
 - **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**.
-- **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: the guard over
-  every view of a page (with Spexivus, joroyt and tightfall), and Joshua Odom's
-  reads into title memory.
-- **Geckomacabre** and **cxy0072019-sketch**: the texture read-back.
-- **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) was read for how the same
-  title behaves under another layer; no code of it is here.
-- This fork's changes were made with [Claude Code](https://claude.com/claude-code).
+- **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: la
+  protección sobre cada vista de una página (con Spexivus, joroyt y
+  tightfall) y las lecturas en memoria del título de Joshua Odom.
+- **Geckomacabre** y **cxy0072019-sketch**: la lectura de texturas de vuelta.
+- **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) se leyó para ver cómo
+  se comporta el mismo título en otra capa; no hay código suyo aquí.
+- Desarrollado con [Claude Code](https://claude.com/claude-code).
 
-## License
+## Licencia
 
-GPL-3.0-or-later, as Hyper30X. See [LICENSE](LICENSE); the one file that is not
-covered is named in [docs/asset-policy.md](docs/asset-policy.md).
+GPL-3.0-or-later. Ver [LICENSE](LICENSE); el único archivo que no cubre se
+nombra en [docs/asset-policy.md](docs/asset-policy.md).

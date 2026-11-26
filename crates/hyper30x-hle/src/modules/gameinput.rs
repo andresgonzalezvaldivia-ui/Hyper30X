@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
@@ -22,6 +22,15 @@ use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
 mod controls;
+
+/// The mouse is the camera now: held in the title's window, its cursor
+/// hidden there (`lifecycle`'s window procedure asks).
+static MOUSE_CAPTURED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the mouse is held as the camera.
+pub(crate) fn mouse_captured() -> bool {
+    MOUSE_CAPTURED.load(Ordering::Relaxed)
+}
 use controls::{Controls, Mouse};
 
 /// The documented errors.
@@ -344,6 +353,10 @@ struct State {
 }
 
 pub struct Hub {
+    /// The release key is down (its press is taken once).
+    release_held: AtomicBool,
+    /// The mouse was let go with the release key, until it is pressed again.
+    free: AtomicBool,
     object: Object,
     devices: [Device; DEVICES],
     /// The key that lets the mouse go (`soltar_raton`).
@@ -384,6 +397,8 @@ impl Hub {
             },
             devices: std::array::from_fn(Device::new),
             release: controls.release,
+            release_held: AtomicBool::new(false),
+            free: AtomicBool::new(false),
             source: Mutex::new(source),
             one_pad,
             state: Mutex::new(State {
@@ -429,9 +444,21 @@ impl Hub {
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
             let any_pad = pads.iter().any(Option::is_some);
             let keys = source.keys();
-            let release = keys.iter().any(|k| k.virtual_key == self.release);
+            // The release key (`soltar_raton`, right Ctrl) lets the mouse go
+            // and takes it again, a press each.
+            let down = keys.iter().any(|k| k.virtual_key == self.release);
+            if down && !self.release_held.swap(true, Ordering::Relaxed) {
+                let free = !self.free.fetch_xor(true, Ordering::Relaxed);
+                tracing::info!(
+                    "Hyper30X: raton {}",
+                    if free { "suelto (la misma tecla lo bloquea)" } else { "bloqueado" }
+                );
+            } else if !down {
+                self.release_held.store(false, Ordering::Relaxed);
+            }
             // With one pad the keyboard and mouse always feed it.
-            let mouse = source.mouse((self.one_pad || !any_pad) && !release);
+            let wanted = (self.one_pad || !any_pad) && !self.free.load(Ordering::Relaxed);
+            let mouse = source.mouse(wanted);
             (pads, keys, mouse)
         };
         let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
@@ -1138,7 +1165,8 @@ mod host {
         XInputSetState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        ClipCursor, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        IsIconic,
         SetCursorPos,
     };
 
@@ -1248,8 +1276,10 @@ mod host {
 
         /// Hyper30X: the mouse as a camera. While captured the cursor goes
         /// back to the window's centre every poll and its offset is the
-        /// movement; the release key (`soltar_raton`, Alt) or another window
-        /// lets it go: the hub then asks with `capture` false.
+        /// movement; it is kept inside the window (`ClipCursor`) and hidden
+        /// over it (`lifecycle`). The release key (`soltar_raton`, right
+        /// Ctrl) or another window lets it go: the hub then asks with
+        /// `capture` false.
         fn mouse(&mut self, capture: bool) -> Mouse {
             let held = |vk: u16| {
                 // SAFETY: plain query.
@@ -1262,9 +1292,17 @@ mod host {
             let mut rect = RECT::default();
             // SAFETY: room for the rectangle.
             if !capture || unsafe { GetWindowRect(window, &mut rect) } == 0 {
+                if self.captured {
+                    // SAFETY: a null rectangle frees the cursor.
+                    unsafe { ClipCursor(std::ptr::null()) };
+                    MOUSE_CAPTURED.store(false, Ordering::Relaxed);
+                }
                 self.captured = false;
                 return Mouse::default();
             }
+            // SAFETY: a rectangle of ours; again every poll, as the window
+            // moves or turns full screen.
+            unsafe { ClipCursor(&rect) };
             let centre = ((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
             let mut at = POINT::default();
             // SAFETY: room for the point.
@@ -1277,7 +1315,8 @@ mod host {
             // SAFETY: plain call.
             unsafe { SetCursorPos(centre.0, centre.1) };
             if !self.captured {
-                tracing::info!("Hyper30X: raton capturado (la tecla de soltar el raton lo suelta)");
+                tracing::info!("Hyper30X: raton capturado (Ctrl derecho lo suelta)");
+                MOUSE_CAPTURED.store(true, Ordering::Relaxed);
             }
             self.captured = true;
             Mouse {

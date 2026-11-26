@@ -10,6 +10,19 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.4.0",
+        date: "2026-11-26",
+        title: "Nueva base para AMD y arranque más rápido",
+        notes: &[
+            "Nueva base: el fork AMD de Belobug (renderizado portado, texturas sin parpadeo, FSR 4).",
+            "Resolución automática: el juego dibuja a la de tu pantalla en vez de a 4K.",
+            "Pantalla completa al jugar; F11 o Alt+Enter la cambian.",
+            "El cursor se oculta dentro del juego; Ctrl derecho suelta y bloquea el ratón.",
+            "Preparar el juego: traduce todos los shaders y crea los pipelines antes de jugar.",
+            "Perfiles rápido y seguro con los ajustes con los que se juega en la base.",
+        ],
+    },
+    Release {
         version: "0.3.0",
         date: "2026-11-26",
         title: "Lanzador con interfaz",

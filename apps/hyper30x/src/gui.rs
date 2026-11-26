@@ -46,7 +46,7 @@ pub fn run() -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Hyper30X")
-            .with_inner_size([1000.0, 660.0])
+            .with_inner_size([1000.0, 760.0])
             .with_min_inner_size([860.0, 560.0])
             .with_icon(icon),
         centered: true,
@@ -87,12 +87,18 @@ struct Launcher {
     bindings: Bindings,
     sensitivity: f32,
     invert_y: bool,
+    /// The title over the whole screen (F11 changes it in the game).
+    fullscreen: bool,
+    /// `auto` or one of the title's output sizes.
+    resolution: String,
     gpu: Option<hyper30x_gpu::adapter::Gpu>,
     listening: Option<Listening>,
     /// The action just given a key, and when: the click that gave a mouse
     /// button ends on its button and is not a new click there.
     assigned: Option<(&'static str, Instant)>,
     game: Option<Child>,
+    /// `Hyper30X prepare`, while it runs.
+    preparing: Option<Child>,
     /// The last thing worth telling, and whether it went wrong.
     status: Option<(String, bool)>,
     settings_file: Option<PathBuf>,
@@ -135,10 +141,13 @@ impl Launcher {
                 .filter(|s| s.is_finite() && *s > 0.0)
                 .unwrap_or(1.0),
             invert_y: config.invert_y.unwrap_or(false),
+            fullscreen: config.fullscreen.unwrap_or(true),
+            resolution: config.resolution.clone().unwrap_or_else(|| "auto".to_owned()),
             gpu: hyper30x_gpu::adapter::preferred_gpu(),
             listening: None,
             assigned: None,
             game: None,
+            preparing: None,
             status: None,
             settings_file: config.settings_file().ok(),
             cache_dir: config.cache_dir.clone(),
@@ -148,6 +157,8 @@ impl Launcher {
                 keys: Default::default(),
                 mouse_sensitivity: 1.0,
                 invert_y: false,
+                fullscreen: true,
+                resolution: String::new(),
             },
             warnings,
         };
@@ -169,6 +180,8 @@ impl Launcher {
             keys: self.bindings.to_table(),
             mouse_sensitivity: self.sensitivity,
             invert_y: self.invert_y,
+            fullscreen: self.fullscreen,
+            resolution: self.resolution.clone(),
         }
     }
 
@@ -225,23 +238,13 @@ impl Launcher {
         if self.unsaved() && !self.save() {
             return;
         }
-        let me = match std::env::current_exe() {
-            Ok(me) => me,
-            Err(e) => return self.tell(format!("No encuentro Hyper30X.exe: {e}"), true),
-        };
-        let mut command = std::process::Command::new(me);
-        command
-            .arg("run")
-            .arg(&exe)
-            .arg("--execute")
-            .env("HYPER30X_PERFIL", self.profile_name());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NEW_CONSOLE: u32 = 0x10;
-            command.creation_flags(CREATE_NEW_CONSOLE);
-        }
-        match command.spawn() {
+        let started = in_console(|c| {
+            c.arg("run")
+                .arg(&exe)
+                .arg("--execute")
+                .env("HYPER30X_PERFIL", self.profile_name());
+        });
+        match started {
             Ok(child) => {
                 self.game = Some(child);
                 self.tell(
@@ -250,6 +253,33 @@ impl Launcher {
                 );
             }
             Err(e) => self.tell(format!("No pude arrancar el juego: {e}"), true),
+        }
+    }
+
+    /// Translates every shader and makes the pipelines runs used, in a
+    /// console of its own (`Hyper30X prepare`).
+    fn prepare(&mut self) {
+        let Some(exe) = self.exe.clone() else { return };
+        match in_console(|c| {
+            c.arg("prepare").arg(&exe);
+        }) {
+            Ok(child) => {
+                self.preparing = Some(child);
+                self.tell("Preparando el juego en la consola Hyper30X: unos minutos.", false);
+            }
+            Err(e) => self.tell(format!("No pude preparar el juego: {e}"), true),
+        }
+    }
+
+    fn poll_preparing(&mut self) {
+        let Some(child) = &mut self.preparing else { return };
+        if let Ok(Some(status)) = child.try_wait() {
+            self.preparing = None;
+            if status.success() {
+                self.tell("Juego preparado: la próxima partida cargará más rápido.", false);
+            } else {
+                self.tell(format!("La preparación terminó con un error ({status}): mira su consola."), true);
+            }
         }
     }
 
@@ -315,12 +345,22 @@ impl Launcher {
 impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_game();
+        self.poll_preparing();
         self.poll_listening(ctx);
         egui::SidePanel::left("nav")
             .exact_width(220.0)
             .resizable(false)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(18.0))
             .show(ctx, |ui| self.sidebar(ui));
+        if self.page == Page::Play {
+            egui::TopBottomPanel::bottom("jugar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(SIDEBAR)
+                        .inner_margin(egui::Margin::symmetric(28, 14)),
+                )
+                .show(ctx, |ui| self.play_bar(ui));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(28.0))
             .show(ctx, |ui| {
@@ -333,13 +373,15 @@ impl eframe::App for Launcher {
                             Page::Releases => self.releases(ui),
                             Page::Settings => self.settings(ui),
                         }
-                        if let Some((text, failed)) = &self.status {
+                        if let Some((text, failed)) = &self.status
+                            && self.page != Page::Play
+                        {
                             ui.add_space(14.0);
                             ui.label(RichText::new(text).color(if *failed { ERROR } else { OK }));
                         }
                     });
             });
-        if self.game.is_some() {
+        if self.game.is_some() || self.preparing.is_some() {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
@@ -378,6 +420,9 @@ impl Launcher {
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             if self.game.is_some() {
                 ui.label(RichText::new("•  Juego en marcha").color(OK));
+            }
+            if self.preparing.is_some() {
+                ui.label(RichText::new("•  Preparando el juego").color(ACCENT));
             }
             if self.unsaved() {
                 ui.label(RichText::new("•  Cambios sin guardar").color(WARNING));
@@ -456,10 +501,15 @@ impl Launcher {
                 ),
             };
         });
-        ui.add_space(10.0);
+        card(ui, |ui| self.display_card(ui));
+        card(ui, |ui| self.prepare_card(ui));
+    }
+
+    /// JUGAR, always in sight below the play page, with what happened last.
+    fn play_bar(&mut self, ui: &mut egui::Ui) {
         let running = self.game.is_some();
         let is_title = matches!(self.title, Some(Ok(_)));
-        let ready = is_title && !running;
+        let ready = is_title && !running && self.preparing.is_none();
         let text = RichText::new(if running { "EN MARCHA" } else { "▶  JUGAR" })
             .size(24.0)
             .strong()
@@ -468,16 +518,84 @@ impl Launcher {
             .min_size(vec2(280.0, 64.0))
             .fill(if running { VIOLET } else { ACCENT })
             .corner_radius(14);
-        let response = ui.add_enabled(ready, play);
-        if response.clicked() {
-            self.launch();
-        }
-        if self.exe.is_none() {
-            ui.label(RichText::new("Primero elige el exe del juego.").color(MUTED));
-        } else if !is_title {
-            ui.label(
-                RichText::new("Elige el exe del juego de Xbox para poder jugar.").color(MUTED),
-            );
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ready, play).clicked() {
+                self.launch();
+            }
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.add_space(8.0);
+                let hint = if self.preparing.is_some() {
+                    Some("Espera a que termine la preparación.")
+                } else if self.exe.is_none() {
+                    Some("Primero elige el exe del juego.")
+                } else if !is_title {
+                    Some("Elige el exe del juego de Xbox para poder jugar.")
+                } else {
+                    None
+                };
+                if let Some(hint) = hint {
+                    ui.label(RichText::new(hint).color(MUTED));
+                }
+                if let Some((text, failed)) = &self.status {
+                    ui.label(RichText::new(text).color(if *failed { ERROR } else { OK }));
+                }
+            });
+        });
+    }
+
+    fn display_card(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Pantalla").size(16.0).strong().color(TEXT));
+        ui.add_space(4.0);
+        ui.checkbox(
+            &mut self.fullscreen,
+            "Pantalla completa (en el juego, F11 o Alt+Enter la cambian)",
+        );
+        let screen = crate::display::screen();
+        let auto = crate::display::output_for(Some("auto"), screen)
+            .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
+        let label = |value: &str| match value {
+            "auto" => format!("Automática ({auto})"),
+            "3840x2160" => "3840x2160 (la de la consola)".to_owned(),
+            other => other.to_owned(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Resolución").color(TEXT));
+            egui::ComboBox::from_id_salt("resolucion")
+                .selected_text(label(&self.resolution))
+                .width(240.0)
+                .show_ui(ui, |ui| {
+                    for value in ["auto", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"] {
+                        ui.selectable_value(&mut self.resolution, value.to_owned(), label(value));
+                    }
+                });
+        });
+        let screen = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
+        ui.label(
+            RichText::new(format!(
+                "Tu pantalla: {screen}. El juego dibuja a 2/3 de la resolución elegida: \
+                 menos resolución, más FPS."
+            ))
+            .color(MUTED),
+        );
+    }
+
+    fn prepare_card(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Preparar el juego").size(16.0).strong().color(TEXT));
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Traduce todos los shaders y crea los pipelines que ya usaste, para que la \
+                 carga no se atasque. Una vez al instalar o actualizar Hyper30X o el driver \
+                 de la GPU: unos minutos.",
+            )
+            .color(MUTED),
+        );
+        ui.add_space(6.0);
+        let can = matches!(self.title, Some(Ok(_))) && self.preparing.is_none() && self.game.is_none();
+        let text = if self.preparing.is_some() { "Preparando…" } else { "Preparar shaders" };
+        if ui.add_enabled(can, secondary_button(text)).clicked() {
+            self.prepare();
         }
     }
 
@@ -699,6 +817,20 @@ impl Launcher {
             );
         });
     }
+}
+
+/// Starts `Hyper30X.exe` again with what `args` adds, in a console of its
+/// own titled Hyper30X (its log, and Enter to close it at the end).
+fn in_console(args: impl FnOnce(&mut std::process::Command)) -> std::io::Result<Child> {
+    let mut command = std::process::Command::new(std::env::current_exe()?);
+    args(&mut command);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x10;
+        command.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    command.spawn()
 }
 
 /// The dark theme with the logo's colours.

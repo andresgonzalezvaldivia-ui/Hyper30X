@@ -23,7 +23,17 @@ game_dir = 'D:\hyper30x-data\game'
 test_titles = []
 
 [rendimiento]
-# "rapido" (default): turns on the speed switches measured as a gain
-# (HYPER30X_JOIN_PARTS, HYPER30X_BACK_OWN_VIEW, HYPER30X_INDIRECT_GATHER,
-# HYPER30X_CARD_REHASH_RUNS). "seguro": leaves them off.   env: HYPER30X_PERFIL
+# "rapido" (default): the settings the base is played with and its newest
+# ways (HYPER30X_THIN, HYPER30X_JOIN_PARTS=8, HYPER30X_UPLOAD_AHEAD).
+# "seguro": without those, and HYPER30X_UNDER_WIDE / HYPER30X_LAND_ECHO off.
+# env: HYPER30X_PERFIL
 perfil = "rapido"
+
+[pantalla]
+# The title over the whole screen (F11 or Alt+Enter in the game switches).
+# env: HYPER30X_FULLSCREEN (0 or 1)
+completa = true
+# "auto": the largest of the title's sizes that fits your screen; or one of
+# 1280x720, 1664x936, 1920x1080, 2560x1440, 3840x2160. The title renders at
+# 2/3 of it: smaller is faster.   env: HYPER30X_OUTPUT
+resolucion = "auto"

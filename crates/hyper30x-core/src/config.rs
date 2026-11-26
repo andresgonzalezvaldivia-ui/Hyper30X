@@ -37,6 +37,11 @@ pub struct Config {
     pub mouse_sensitivity: Option<f32>,
     /// `[raton].invertir_y`.
     pub invert_y: Option<bool>,
+    /// `[pantalla].completa`: the title's window over the whole screen.
+    pub fullscreen: Option<bool>,
+    /// `[pantalla].resolucion`: `auto` (the screen's) or one of the title's
+    /// output sizes, `1280x720` to `3840x2160`.
+    pub resolution: Option<String>,
 }
 
 /// What the launcher saves into the config file.
@@ -46,6 +51,8 @@ pub struct Settings {
     pub keys: BTreeMap<String, String>,
     pub mouse_sensitivity: f32,
     pub invert_y: bool,
+    pub fullscreen: bool,
+    pub resolution: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -59,6 +66,17 @@ struct FileConfig {
     keys: BTreeMap<String, String>,
     #[serde(default, rename = "raton")]
     mouse: FileMouse,
+    #[serde(default, rename = "pantalla")]
+    display: FileDisplay,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileDisplay {
+    #[serde(rename = "completa")]
+    fullscreen: Option<bool>,
+    #[serde(rename = "resolucion")]
+    resolution: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -137,6 +155,8 @@ impl Config {
         cfg.keys = parsed.keys;
         cfg.mouse_sensitivity = parsed.mouse.sensitivity;
         cfg.invert_y = parsed.mouse.invert_y;
+        cfg.fullscreen = parsed.display.fullscreen;
+        cfg.resolution = parsed.display.resolution;
         Ok(cfg)
     }
 
@@ -180,6 +200,8 @@ impl Config {
             keys: BTreeMap::new(),
             mouse_sensitivity: None,
             invert_y: None,
+            fullscreen: None,
+            resolution: None,
         })
     }
 
@@ -230,6 +252,13 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     mouse.insert("sensibilidad".into(), Value::Float(sensitivity));
     mouse.insert("invertir_y".into(), Value::Boolean(settings.invert_y));
     table.insert("raton".into(), Value::Table(mouse));
+    let mut display = Table::new();
+    display.insert("completa".into(), Value::Boolean(settings.fullscreen));
+    display.insert(
+        "resolucion".into(),
+        Value::String(settings.resolution.clone()),
+    );
+    table.insert("pantalla".into(), Value::Table(display));
     let keys: Table = settings
         .keys
         .iter()
@@ -357,6 +386,8 @@ mod tests {
             keys: BTreeMap::from([("saltar".into(), "X".into())]),
             mouse_sensitivity: 1.25,
             invert_y: true,
+            fullscreen: false,
+            resolution: "1280x720".into(),
         };
         save_settings(&path, &settings).unwrap();
         let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -367,6 +398,8 @@ mod tests {
             (parsed.mouse.sensitivity, parsed.mouse.invert_y),
             (Some(1.25), Some(true))
         );
+        assert_eq!(parsed.display.fullscreen, Some(false));
+        assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
         // A missing file is made, folder and all.
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");
         save_settings(&fresh, &settings).unwrap();

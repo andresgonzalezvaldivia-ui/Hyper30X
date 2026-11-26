@@ -1256,7 +1256,7 @@ pub(crate) fn held_only() -> bool {
 }
 
 /// The first level a placed texture's view shows: of views of one 2D
-/// texture (the others show whole textures). After hyper30x-amd 4436f8f1.
+/// texture (the others show whole textures). After victory-amd 4436f8f1.
 pub(crate) fn first_mip(view: &[u32]) -> u32 {
     const TEXTURE_2D_VIEW: u32 = 4;
     match *view {

@@ -8,6 +8,7 @@
 //! the user's cache directory (outside the repository).
 
 mod census;
+mod display;
 mod gui;
 mod inspect;
 mod logo;
@@ -188,6 +189,12 @@ enum Command {
     Replay(replay::Replay),
     /// Show the resolved configuration and check it.
     Config,
+    /// Prepare the title for a quicker start: every shader of its shader
+    /// archive translated into the cache (`shaders`), then the pipelines
+    /// earlier runs drew with made ahead for the driver (`warm --used`).
+    /// Minutes, once per new version of Hyper30X or of the driver; it goes
+    /// on where it was stopped.
+    Prepare { exe: PathBuf },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -208,11 +215,17 @@ fn main() -> Result<()> {
         console::release();
         return gui::run();
     }
-    let asked = hyper30x_core::Config::load().ok().and_then(|c| c.profile);
+    display::dpi_aware();
+    let config = hyper30x_core::Config::load().unwrap_or_default();
     // SAFETY: first thing in `main`, before any other thread exists.
-    let applied = unsafe { profile::apply(asked.as_deref()) };
+    let (applied, chosen) = unsafe {
+        (
+            profile::apply(config.profile.as_deref()),
+            display::apply(&config),
+        )
+    };
     let own_console = console::open();
-    let result = start(&applied);
+    let result = start(&applied, &chosen);
     if let Err(e) = &result {
         eprintln!("\nHyper30X: error: {e:#}");
     }
@@ -222,7 +235,7 @@ fn main() -> Result<()> {
     result
 }
 
-fn start(applied: &profile::Applied) -> Result<()> {
+fn start(applied: &profile::Applied, chosen: &display::Chosen) -> Result<()> {
     hyper30x_core::logging::init("info");
     // The audio recorder `run` starts for `HYPER30X_AUDIO_CAPTURE`.
     #[cfg(all(windows, feature = "diagnostics"))]
@@ -230,7 +243,7 @@ fn start(applied: &profile::Applied) -> Result<()> {
         return Ok(());
     }
     console::banner();
-    console::status(applied);
+    console::status(applied, chosen);
     let cli = Cli::parse();
     match cli.command {
         Command::Inspect {
@@ -297,6 +310,7 @@ fn start(applied: &profile::Applied) -> Result<()> {
         #[cfg(all(windows, feature = "diagnostics"))]
         Command::Replay(options) => replay::run(options),
         Command::Config => show_config(),
+        Command::Prepare { exe } => prepare(&exe),
     }
 }
 
@@ -333,6 +347,25 @@ fn show_config() -> Result<()> {
 }
 
 /// The file Hyper30X remembers the last chosen exe in.
+/// `prepare`: the shaders of the title's shader archive (`shaders.rpf`
+/// beside it, else its whole folder), then the pipelines runs drew with.
+fn prepare(exe: &std::path::Path) -> Result<()> {
+    let folder = exe.parent().unwrap_or(std::path::Path::new("."));
+    let archive = folder.join("shaders.rpf");
+    let source = if archive.is_file() { archive } else { folder.to_owned() };
+    println!("Hyper30X: 1/2 traduciendo todos los shaders de {}", source.display());
+    translate::precompile(vec![source], None, None)?;
+    #[cfg(windows)]
+    {
+        println!("\nHyper30X: 2/2 creando los pipelines que ya usaste (para el driver)");
+        if let Err(e) = warm::run(None, None, false, true, None) {
+            println!("Hyper30X: pipelines: {e:#} (se apuntan al jugar; vuelve a preparar despues)");
+        }
+    }
+    println!("\nHyper30X: listo. El juego cargara mas rapido.");
+    Ok(())
+}
+
 /// The exe picked last time, if it is still there.
 fn last_exe() -> Option<PathBuf> {
     let text = std::fs::read_to_string(last_exe_file()?).ok()?;
@@ -518,15 +551,16 @@ mod console {
            Shift pedalear/impulso · R camara cinematica · F bajar
            E claxon · H luces · Q radio · clic disparar
    Siempre Bloq Mayus habilidad especial · Esc/P/M pausa · V camara
-           flechas telefono · Alt suelta el raton
-           F2 cambia a pie/coche si se desincroniza
+           flechas telefono · F2 cambia a pie/coche si se desincroniza
+   Raton   Ctrl derecho lo suelta y lo vuelve a bloquear
+   Pantalla F11 o Alt+Enter: pantalla completa o ventana
 ",
             env!("CARGO_PKG_VERSION")
         );
     }
 
     /// The GPU in use and the performance profile.
-    pub fn status(applied: &crate::profile::Applied) {
+    pub fn status(applied: &crate::profile::Applied, chosen: &crate::display::Chosen) {
         use hyper30x_gpu::adapter::{preferred_gpu, vendor_name};
         match preferred_gpu() {
             Some(gpu) => println!(
@@ -550,6 +584,13 @@ mod console {
         if !applied.kept.is_empty() {
             println!("          tuyos: {}", applied.kept.join(", "));
         }
+        let size = chosen
+            .output
+            .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
+        println!(
+            " Pantalla {} · resolucion {size}",
+            if chosen.fullscreen { "completa" } else { "en ventana" }
+        );
         if let Some(other) = &applied.unknown {
             println!(" Aviso    perfil \"{other}\" desconocido; uso el rapido");
         }

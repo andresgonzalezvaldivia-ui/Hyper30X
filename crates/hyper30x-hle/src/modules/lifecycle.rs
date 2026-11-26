@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::WindowsAndMessaging::{self as wm, HMENU};
 use windows_sys::core::{PCSTR, PCWSTR, w};
@@ -111,13 +111,22 @@ pub extern "system" fn CreateWindowExW(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
-    // SAFETY: the title's own arguments, forwarded (the size fitted).
+    let screen = full_screen_for(parent, style, width, height);
+    let (s, e, (x2, y2, w2, h2)) = match screen {
+        Some(m) => (full_style(style), full_ex_style(ex_style), m),
+        None => (style, ex_style, (x, y, width, height)),
+    };
+    // SAFETY: the title's own arguments, forwarded (the size fitted, or the
+    // whole screen without borders).
     let hwnd = unsafe {
         wm::CreateWindowExW(
-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+            e, class, name, s, x2, y2, w2, h2, parent, menu, instance, param,
         )
     };
     hook(hwnd);
+    if screen.is_some() {
+        remember(hwnd, style, ex_style, (x, y, width, height));
+    }
     hwnd
 }
 
@@ -137,13 +146,22 @@ pub extern "system" fn CreateWindowExA(
     param: *const c_void,
 ) -> HWND {
     let (x, y, width, height) = fit(parent, x, y, width, height);
-    // SAFETY: the title's own arguments, forwarded (the size fitted).
+    let screen = full_screen_for(parent, style, width, height);
+    let (s, e, (x2, y2, w2, h2)) = match screen {
+        Some(m) => (full_style(style), full_ex_style(ex_style), m),
+        None => (style, ex_style, (x, y, width, height)),
+    };
+    // SAFETY: the title's own arguments, forwarded (the size fitted, or the
+    // whole screen without borders).
     let hwnd = unsafe {
         wm::CreateWindowExA(
-            ex_style, class, name, style, x, y, width, height, parent, menu, instance, param,
+            e, class, name, s, x2, y2, w2, h2, parent, menu, instance, param,
         )
     };
     hook(hwnd);
+    if screen.is_some() {
+        remember(hwnd, style, ex_style, (x, y, width, height));
+    }
     hwnd
 }
 
@@ -191,12 +209,7 @@ fn window_limit() -> Option<(i32, i32)> {
     })
 }
 
-fn fit_with_limit(
-    area: &RECT,
-    width: i32,
-    height: i32,
-    limit: Option<(i32, i32)>,
-) -> (i32, i32) {
+fn fit_with_limit(area: &RECT, width: i32, height: i32, limit: Option<(i32, i32)>) -> (i32, i32) {
     let Some((max_width, max_height)) = limit else {
         return fit_into(area, width, height);
     };
@@ -224,6 +237,144 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
         (f64::from(width) * scale) as i32,
         (f64::from(height) * scale) as i32,
     )
+}
+
+/// The title's main window over the whole screen, without borders (on by
+/// default; `HYPER30X_FULLSCREEN=0`: a window fitted to the screen). F11 or
+/// Alt+Enter switches between the two while it runs.
+fn fullscreen_wanted() -> bool {
+    // Tests make windows through here: none of them covers the screen.
+    !cfg!(test) && std::env::var_os("HYPER30X_FULLSCREEN").is_none_or(|v| v != "0")
+}
+
+/// The monitor rectangle the main window takes: the first top-level window
+/// with a frame or a popup's style and a game's size, when full screen is
+/// wanted. Other windows (hidden helpers, small ones) are left as they are.
+fn full_screen_for(
+    parent: HWND,
+    style: u32,
+    width: i32,
+    height: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let main_like = style & (wm::WS_CAPTION | wm::WS_POPUP) != 0 && width >= 640 && height >= 360;
+    if !parent.is_null() || !main_like || !fullscreen_wanted() || lock(&MAIN).is_some() {
+        return None;
+    }
+    let mut at = POINT::default();
+    // SAFETY: room for the point; the cursor is where the launcher was.
+    unsafe { wm::GetCursorPos(&mut at) };
+    let r = monitor_area(at)?;
+    tracing::info!(
+        left = r.0,
+        top = r.1,
+        width = r.2,
+        height = r.3,
+        "title window over the whole screen (F11 or Alt+Enter: a window)"
+    );
+    Some(r)
+}
+
+/// The whole area of the monitor holding `at`.
+fn monitor_area(at: POINT) -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a monitor the system gave and room for its information.
+    let r = unsafe {
+        let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY);
+        (GetMonitorInfoW(monitor, &mut info) != 0).then_some(info.rcMonitor)?
+    };
+    Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+
+const FRAME: u32 =
+    wm::WS_CAPTION | wm::WS_THICKFRAME | wm::WS_MINIMIZEBOX | wm::WS_MAXIMIZEBOX | wm::WS_SYSMENU;
+
+fn full_style(style: u32) -> u32 {
+    (style & !FRAME) | wm::WS_POPUP
+}
+
+fn full_ex_style(ex_style: u32) -> u32 {
+    ex_style
+        & !(wm::WS_EX_DLGMODALFRAME
+            | wm::WS_EX_WINDOWEDGE
+            | wm::WS_EX_CLIENTEDGE
+            | wm::WS_EX_STATICEDGE)
+}
+
+/// The main window and what it had as a window: style, extended style and
+/// place, and whether it covers the screen now.
+struct Main {
+    hwnd: usize,
+    style: u32,
+    ex_style: u32,
+    windowed: (i32, i32, i32, i32),
+    full: bool,
+}
+
+static MAIN: Mutex<Option<Main>> = Mutex::new(None);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn remember(hwnd: HWND, style: u32, ex_style: u32, windowed: (i32, i32, i32, i32)) {
+    if hwnd.is_null() {
+        return;
+    }
+    *lock(&MAIN) = Some(Main {
+        hwnd: hwnd as usize,
+        style,
+        ex_style,
+        windowed,
+        full: true,
+    });
+}
+
+/// The main window between the whole screen and a window.
+fn toggle_full_screen(hwnd: HWND) {
+    let mut main = lock(&MAIN);
+    let Some(m) = main.as_mut().filter(|m| m.hwnd == hwnd as usize) else {
+        return;
+    };
+    let (style, ex_style, (x, y, w, h)) = if m.full {
+        (m.style, m.ex_style, m.windowed)
+    } else {
+        let mut r = RECT::default();
+        // SAFETY: room for the rectangle of our own window.
+        unsafe { wm::GetWindowRect(hwnd, &mut r) };
+        let centre = POINT {
+            x: (r.left + r.right) / 2,
+            y: (r.top + r.bottom) / 2,
+        };
+        let Some(area) = monitor_area(centre) else {
+            return;
+        };
+        (full_style(m.style), full_ex_style(m.ex_style), area)
+    };
+    // SAFETY: our own window, its styles and place, framed again.
+    unsafe {
+        wm::SetWindowLongPtrW(hwnd, wm::GWL_STYLE, style as isize);
+        wm::SetWindowLongPtrW(hwnd, wm::GWL_EXSTYLE, ex_style as isize);
+        wm::SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            x,
+            y,
+            w,
+            h,
+            wm::SWP_FRAMECHANGED | wm::SWP_NOZORDER | wm::SWP_NOOWNERZORDER | wm::SWP_SHOWWINDOW,
+        );
+    }
+    m.full = !m.full;
+    tracing::info!(
+        full = m.full,
+        "title window: the whole screen or a window (F11, Alt+Enter)"
+    );
 }
 
 /// Puts our procedure in front of the title's.
@@ -260,6 +411,28 @@ extern "system" fn window_proc(
     // menu. The mouse still opens it from the title bar.
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_KEYMENU as usize {
         return 0;
+    }
+    // F11 or Alt+Enter: the whole screen or a window (not on key repeat).
+    const VK_RETURN: usize = 0x0D;
+    const VK_F11: usize = 0x7A;
+    let alt = lparam & (1 << 29) != 0;
+    let first = lparam & (1 << 30) == 0;
+    if (message == wm::WM_KEYDOWN && wparam == VK_F11)
+        || (message == wm::WM_SYSKEYDOWN && wparam == VK_RETURN && alt)
+    {
+        if first {
+            toggle_full_screen(hwnd);
+        }
+        return 0;
+    }
+    // The mouse as the camera: no cursor over the window.
+    if message == wm::WM_SETCURSOR
+        && (lparam & 0xFFFF) as u32 == wm::HTCLIENT
+        && super::gameinput::mouse_captured()
+    {
+        // SAFETY: no cursor while over our window.
+        unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        return 1;
     }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {
@@ -482,8 +655,14 @@ mod tests {
             right: 2660,
             bottom: 1490,
         };
-        assert_eq!(fit_with_limit(&area, 3840, 2160, Some((1920, 1080))), (1920, 1080));
-        assert_eq!(fit_with_limit(&area, 640, 480, Some((1920, 1080))), (640, 480));
+        assert_eq!(
+            fit_with_limit(&area, 3840, 2160, Some((1920, 1080))),
+            (1920, 1080)
+        );
+        assert_eq!(
+            fit_with_limit(&area, 640, 480, Some((1920, 1080))),
+            (640, 480)
+        );
         assert_eq!(fit_with_limit(&area, 3840, 2160, None), (2560, 1440));
     }
 
@@ -495,7 +674,10 @@ mod tests {
             right: 1920,
             bottom: 1040,
         };
-        assert_eq!(fit_with_limit(&area, 3840, 2160, Some((2560, 1440))), (1848, 1040));
+        assert_eq!(
+            fit_with_limit(&area, 3840, 2160, Some((2560, 1440))),
+            (1848, 1040)
+        );
         assert_eq!(
             fit_with_limit(&area, wm::CW_USEDEFAULT, 0, Some((1920, 1080))),
             (wm::CW_USEDEFAULT, 0)
@@ -510,7 +692,10 @@ mod tests {
             right: 2560,
             bottom: 1440,
         };
-        assert_eq!(fit_with_limit(&area, 1600, 1200, Some((1920, 1080))), (1440, 1080));
+        assert_eq!(
+            fit_with_limit(&area, 1600, 1200, Some((1920, 1080))),
+            (1440, 1080)
+        );
     }
 
     #[test]

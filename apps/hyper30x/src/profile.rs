@@ -21,6 +21,8 @@ pub const COMMON: &[(&str, &str)] = &[
     ("HYPER30X_SHOW_AFTER", "1"),
     ("HYPER30X_AMBIENT", "0.8"),
     ("HYPER30X_D3D12_DRED", "light"),
+    // The pipelines the title creates are written down, for `prepare`.
+    ("HYPER30X_PIPELINE_BOOK", "1"),
 ];
 
 /// The fast profile adds the newest ways: list calls written down and

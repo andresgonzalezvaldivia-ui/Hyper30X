@@ -60,6 +60,7 @@ pub mod vk {
     pub const F2: u8 = 0x71;
     pub const LSHIFT: u8 = 0xA0;
     pub const LCONTROL: u8 = 0xA2;
+    pub const RCONTROL: u8 = 0xA3;
     pub const LMENU: u8 = 0xA4;
 }
 
@@ -124,7 +125,12 @@ pub const ACTIONS: &[Action] = &[
         vk::MOUSE_MIDDLE,
     ),
     action("cambiar_modo", "Cambiar a pie / vehículo", Always, vk::F2),
-    action("soltar_raton", "Soltar el ratón", Always, vk::LMENU),
+    action(
+        "soltar_raton",
+        "Soltar / bloquear el ratón",
+        Always,
+        vk::RCONTROL,
+    ),
 ];
 
 /// The action with this id.
@@ -253,6 +259,11 @@ impl Bindings {
                 warnings.push(format!("[teclas] {id}: no es ninguna acción"));
                 continue;
             };
+            // Hyper30X 0.3.0 saved every key, the old default of this one
+            // (left Alt) with them: the default now (right Ctrl) applies.
+            if id == "soltar_raton" && name.trim().eq_ignore_ascii_case("LAlt") {
+                continue;
+            }
             match parse_key(name) {
                 Some(vk) => bindings.keys[index] = vk,
                 None => warnings.push(format!("[teclas] {id} = \"{name}\": tecla desconocida")),
@@ -261,11 +272,13 @@ impl Bindings {
         (bindings, warnings)
     }
 
-    /// The `[teclas]` table that saves these bindings: every action.
+    /// The `[teclas]` table that saves these bindings: the actions whose key
+    /// is not GTA V's, so that a changed default reaches every other one.
     pub fn to_table(&self) -> BTreeMap<String, String> {
         ACTIONS
             .iter()
             .zip(&self.keys)
+            .filter(|(a, vk)| a.default != **vk)
             .map(|(a, &vk)| (a.id.to_owned(), key_id(vk)))
             .collect()
     }
@@ -334,7 +347,8 @@ mod tests {
         assert_eq!(b.get("correr"), Some(vk::LSHIFT));
         assert_eq!(b.get("disparar"), Some(vk::MOUSE_LEFT));
         assert_eq!(b.get("habilidad"), Some(vk::CAPITAL));
-        assert_eq!(b.get("soltar_raton"), Some(vk::LMENU));
+        assert_eq!(b.get("soltar_raton"), Some(vk::RCONTROL));
+        assert!(b.to_table().is_empty(), "GTA V's keys save as nothing");
         assert!(b.clashes().is_empty(), "{:?}", b.clashes());
     }
 
@@ -352,6 +366,18 @@ mod tests {
         let (again, none) = Bindings::from_table(&b.to_table());
         assert_eq!(again, b);
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn the_old_mouse_key_of_a_full_table_gives_way() {
+        let old = BTreeMap::from([
+            ("soltar_raton".to_owned(), "LAlt".to_owned()),
+            ("saltar".to_owned(), "Space".to_owned()),
+        ]);
+        let (b, warnings) = Bindings::from_table(&old);
+        assert!(warnings.is_empty());
+        assert_eq!(b.get("soltar_raton"), Some(vk::RCONTROL));
+        assert_eq!(b, Bindings::default());
     }
 
     #[test]
