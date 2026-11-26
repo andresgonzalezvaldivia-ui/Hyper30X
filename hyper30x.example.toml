@@ -1,0 +1,22 @@
+# Copy to `hyper30x.toml` (git-ignored) and point it at YOUR files.
+# Every path must be OUTSIDE the repository; the tools refuse otherwise.
+# Environment variables (shown below) take precedence over this file.
+# HYPER30X_CONFIG selects a different config file.
+
+[paths]
+# Your own dump of the title.     env: HYPER30X_GAME_DIR
+game_dir = 'D:\hyper30x-data\game'
+
+# PC FSR 4.1.2 upscaler for -Fsr4K.   env: HYPER30X_FIDELITYFX_DIR
+# fidelityfx_dir = 'D:\hyper30x-data\fidelityfx-4.1.2'
+
+# Derived data. Default: %LOCALAPPDATA%\hyper30x\cache.   env: HYPER30X_CACHE_DIR
+# cache_dir = 'D:\hyper30x-data\cache'
+
+# What titles save (persistent local storage), kept apart from the cache.
+# Default: %LOCALAPPDATA%\hyper30x\data.   env: HYPER30X_DATA_DIR
+# data_dir = 'D:\hyper30x-data\data'
+
+# Other Xbox Series titles used to test platform-level code.
+# env: HYPER30X_TEST_TITLES (separated by ';')
+test_titles = []

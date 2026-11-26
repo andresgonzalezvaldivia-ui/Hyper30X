@@ -13,15 +13,15 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-victory-core = { path = "crates/victory-core" }
-victory-pe = { path = "crates/victory-pe" }
-victory-loader = { path = "crates/victory-loader" }
-victory-hle = { path = "crates/victory-hle" }
-victory-gpu = { path = "crates/victory-gpu" }
-victory-shader = { path = "crates/victory-shader" }
-victory-formats = { path = "crates/victory-formats" }
-victory-pipeline = { path = "crates/victory-pipeline" }
-victory-game = { path = "crates/victory-game" }
+hyper30x-core = { path = "crates/hyper30x-core" }
+hyper30x-pe = { path = "crates/hyper30x-pe" }
+hyper30x-loader = { path = "crates/hyper30x-loader" }
+hyper30x-hle = { path = "crates/hyper30x-hle" }
+hyper30x-gpu = { path = "crates/hyper30x-gpu" }
+hyper30x-shader = { path = "crates/hyper30x-shader" }
+hyper30x-formats = { path = "crates/hyper30x-formats" }
+hyper30x-pipeline = { path = "crates/hyper30x-pipeline" }
+hyper30x-game = { path = "crates/hyper30x-game" }
 
 # External crates
 anyhow = "1.0.104"
@@ -50,7 +50,7 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
-# This fork: two style lints are let through until the newer code is tidied
+# Two style lints are let through until the newer code is tidied
 # (tuple-heavy signatures and indexed loops in the translator and GPU side).
 type_complexity = "allow"
 needless_range_loop = "allow"
@@ -61,7 +61,7 @@ manual_clamp = "allow"
 implicit_saturating_sub = "allow"
 min_max = "allow"
 # Upstream warns on unsafe blocks without a SAFETY comment; eleven blocks in
-# this fork's newer GPU code still lack one.
+# the newer GPU code still lack one.
 undocumented_unsafe_blocks = "allow"
 
 [profile.dev.package."*"]
@@ -75,7 +75,7 @@ lto = "thin"
 codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p victory --features diagnostics`),
+# feature (`cargo build --profile diag -p hyper30x --features diagnostics`),
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"

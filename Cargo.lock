@@ -629,7 +629,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
-name = "victory"
+name = "hyper30x"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -638,17 +638,17 @@ dependencies = [
  "memchr",
  "tempfile",
  "tracing",
- "victory-core",
- "victory-game",
- "victory-hle",
- "victory-loader",
- "victory-pe",
- "victory-shader",
+ "hyper30x-core",
+ "hyper30x-game",
+ "hyper30x-hle",
+ "hyper30x-loader",
+ "hyper30x-pe",
+ "hyper30x-shader",
  "walkdir",
 ]
 
 [[package]]
-name = "victory-core"
+name = "hyper30x-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -660,11 +660,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "victory-formats"
+name = "hyper30x-formats"
 version = "0.1.0"
 
 [[package]]
-name = "victory-game"
+name = "hyper30x-game"
 version = "0.1.0"
 dependencies = [
  "memchr",
@@ -672,33 +672,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "victory-gpu"
+name = "hyper30x-gpu"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "tempfile",
  "tracing",
- "victory-core",
- "victory-formats",
- "victory-pipeline",
- "victory-shader",
+ "hyper30x-core",
+ "hyper30x-formats",
+ "hyper30x-pipeline",
+ "hyper30x-shader",
  "windows",
  "windows-sys",
  "zlib-rs",
 ]
 
 [[package]]
-name = "victory-hle"
+name = "hyper30x-hle"
 version = "0.1.0"
 dependencies = [
  "opus-pure",
  "tempfile",
  "tracing",
- "victory-formats",
- "victory-gpu",
- "victory-loader",
- "victory-pe",
+ "hyper30x-formats",
+ "hyper30x-gpu",
+ "hyper30x-loader",
+ "hyper30x-pe",
  "windows",
  "windows-core",
  "windows-sys",
@@ -706,7 +706,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "victory-loader"
+name = "hyper30x-loader"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -714,13 +714,13 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "victory-core",
- "victory-pe",
+ "hyper30x-core",
+ "hyper30x-pe",
  "windows-sys",
 ]
 
 [[package]]
-name = "victory-pe"
+name = "hyper30x-pe"
 version = "0.1.0"
 dependencies = [
  "object",
@@ -728,18 +728,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "victory-pipeline"
+name = "hyper30x-pipeline"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "tempfile",
  "tracing",
- "victory-core",
+ "hyper30x-core",
 ]
 
 [[package]]
-name = "victory-shader"
+name = "hyper30x-shader"
 version = "0.1.0"
 dependencies = [
  "thiserror",

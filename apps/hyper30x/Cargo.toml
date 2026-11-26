@@ -1,0 +1,38 @@
+[package]
+name = "hyper30x"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hyper30x-core.workspace = true
+hyper30x-pe.workspace = true
+hyper30x-loader.workspace = true
+hyper30x-hle.workspace = true
+hyper30x-shader = { workspace = true, features = ["host"] }
+hyper30x-game.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "hyper30x-core/diagnostics",
+    "hyper30x-hle/diagnostics",
+    "hyper30x-loader/diagnostics",
+    "hyper30x-shader/diagnostics",
+]
+
+[lints]
+workspace = true
