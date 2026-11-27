@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-27, versión 0.6.1)
+## Estado (2026-11-27, versión 0.6.2)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de

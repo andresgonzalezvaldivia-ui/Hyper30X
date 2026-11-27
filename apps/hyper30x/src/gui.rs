@@ -79,6 +79,15 @@ enum Mode {
     BigPicture,
 }
 
+/// The settings [`Launcher::recommended`] picks for this PC.
+struct Recommended {
+    profile: Profile,
+    resolution: &'static str,
+    series_s: bool,
+    ray_tracing: bool,
+    motion_blur: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Play,
@@ -121,6 +130,8 @@ struct Launcher {
     series_s: bool,
     /// The title's ray-traced indirect light.
     ray_tracing: bool,
+    /// The title's motion blur, written into its own settings at the start.
+    motion_blur: bool,
     gpu: Option<hyper30x_gpu::adapter::Gpu>,
     /// The PC's memory and the system drive's free space, looked at once.
     memory: Option<u64>,
@@ -194,6 +205,7 @@ impl Launcher {
             unlocked_fps: config.unlocked_fps.unwrap_or(false),
             series_s: config.series_s.unwrap_or(false),
             ray_tracing: config.ray_tracing.unwrap_or(false),
+            motion_blur: config.motion_blur.unwrap_or(false),
             gpu: hyper30x_gpu::adapter::preferred_gpu(),
             memory: crate::system::memory(),
             system_free: crate::system::free_space(&crate::system::system_drive()),
@@ -220,6 +232,7 @@ impl Launcher {
                 series_s: false,
                 ray_tracing: false,
                 big_picture: true,
+                motion_blur: false,
             },
             warnings,
         };
@@ -248,6 +261,7 @@ impl Launcher {
             series_s: self.series_s,
             ray_tracing: self.ray_tracing,
             big_picture: self.start_big,
+            motion_blur: self.motion_blur,
         }
     }
 
@@ -304,32 +318,36 @@ impl Launcher {
 
     /// What runs best on this PC: the fast profile, the size for its screen,
     /// the Series S profile with less than 64 GB of RAM (less memory, and
-    /// less to copy each frame) and no ray tracing (a third slower). The
-    /// frame rate stays as chosen.
-    fn recommended(&self) -> (Profile, &'static str, bool, bool) {
-        (
-            Profile::Fast,
-            "auto",
-            profile::low_memory(self.memory),
-            false,
-        )
+    /// less to copy each frame), no ray tracing (a third slower) and no
+    /// motion blur (it smears at these frame rates). The frame rate stays
+    /// as chosen.
+    fn recommended(&self) -> Recommended {
+        Recommended {
+            profile: Profile::Fast,
+            resolution: "auto",
+            series_s: profile::low_memory(self.memory),
+            ray_tracing: false,
+            motion_blur: false,
+        }
     }
 
     fn is_recommended(&self) -> bool {
-        let (profile, resolution, series_s, ray_tracing) = self.recommended();
-        self.profile == profile
-            && self.resolution == resolution
-            && self.series_s == series_s
-            && self.ray_tracing == ray_tracing
+        let r = self.recommended();
+        self.profile == r.profile
+            && self.resolution == r.resolution
+            && self.series_s == r.series_s
+            && self.ray_tracing == r.ray_tracing
+            && self.motion_blur == r.motion_blur
     }
 
     /// Takes the recommended settings and saves them.
     fn apply_recommended(&mut self) {
-        let (profile, resolution, series_s, ray_tracing) = self.recommended();
-        self.profile = profile;
-        self.resolution = resolution.to_owned();
-        self.series_s = series_s;
-        self.ray_tracing = ray_tracing;
+        let r = self.recommended();
+        self.profile = r.profile;
+        self.resolution = r.resolution.to_owned();
+        self.series_s = r.series_s;
+        self.ray_tracing = r.ray_tracing;
+        self.motion_blur = r.motion_blur;
         if self.save() {
             self.tell("Ajustes recomendados para este PC guardados.", false);
         }
@@ -399,6 +417,36 @@ impl Launcher {
         }
     }
 
+    /// The title's own settings in its storage (`settings.xml`), its motion
+    /// blur among its video settings.
+    fn title_settings(&self) -> PathBuf {
+        self.title_dir()
+            .join("storage")
+            .join("settings")
+            .join("settings.xml")
+    }
+
+    /// Writes the chosen motion blur into the title's own settings before it
+    /// starts; the first time the original is kept beside them
+    /// (`settings.xml.original`). Nothing without the file or the setting:
+    /// the title writes it on its first run.
+    fn write_motion_blur(&self) -> std::io::Result<()> {
+        let path = self.title_settings();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(());
+        };
+        let Some(changed) = with_motion_blur(&text, self.motion_blur) else {
+            return Ok(());
+        };
+        let original = path.with_extension("xml.original");
+        if !original.exists() {
+            std::fs::copy(&path, &original)?;
+        }
+        let partial = path.with_extension("xml.partial");
+        std::fs::write(&partial, changed)?;
+        std::fs::rename(&partial, &path)
+    }
+
     /// Starts the game, after saving what it will read: in a console of its
     /// own with the whole log, or (`hidden`, from Big Picture) without one,
     /// its output in `ultima-partida.log` beside `crashes.log`.
@@ -417,6 +465,12 @@ impl Launcher {
         }
         if self.game.is_some() || (self.unsaved() && !self.save()) {
             return false;
+        }
+        if let Err(e) = self.write_motion_blur() {
+            self.tell(
+                format!("No pude poner el desenfoque de movimiento en los ajustes del juego: {e}"),
+                true,
+            );
         }
         let series_s = self.series_s;
         let profile = self.profile_name();
@@ -485,6 +539,7 @@ impl Launcher {
             ("Más de 30 FPS", yes(self.unlocked_fps)),
             ("Series S", yes(self.series_s)),
             ("Trazado de rayos", yes(self.ray_tracing)),
+            ("Desenfoque de movimiento", yes(self.motion_blur)),
             ("Preparado", yes(self.prepared)),
             ("Big Picture", yes(self.mode == Mode::BigPicture)),
         ];
@@ -781,10 +836,11 @@ impl Launcher {
                 "Ajustes recomendados para este PC",
                 Some(if recommended {
                     "En uso: perfil rápido, la resolución de tu pantalla, Series S con menos de \
-                     64 GB de RAM y sin trazado de rayos."
+                     64 GB de RAM, sin trazado de rayos ni desenfoque de movimiento."
                 } else {
                     "Perfil rápido, la resolución de tu pantalla, Series S con menos de 64 GB \
-                     de RAM y sin trazado de rayos: lo que mejor va aquí."
+                     de RAM, sin trazado de rayos ni desenfoque de movimiento: lo que mejor va \
+                     aquí."
                 }),
                 |ui| {
                     if recommended {
@@ -978,6 +1034,18 @@ impl Launcher {
                     }
                 });
         });
+        theme::row(
+            ui,
+            false,
+            "Desenfoque de movimiento",
+            Some(
+                "El del juego. Con los FPS de un PC deja estelas detrás de lo que se mueve: \
+                 mejor apagado.",
+            ),
+            |ui| {
+                theme::switch(ui, &mut self.motion_blur);
+            },
+        );
     }
 
     fn prepare_row(&mut self, ui: &mut egui::Ui) {
@@ -1447,6 +1515,14 @@ fn profile_detail(profile: Profile) -> &'static str {
     }
 }
 
+/// `text`, the title's settings, with its motion blur set to `on`; `None`
+/// if it already is, or the setting is not there.
+fn with_motion_blur(text: &str, on: bool) -> Option<String> {
+    let from = format!("<motionBlur value=\"{}\" />", !on);
+    let to = format!("<motionBlur value=\"{on}\" />");
+    text.contains(&from).then(|| text.replacen(&from, &to, 1))
+}
+
 /// Whether `resolution` (`WxH`, or `auto`) is more than half again as wide
 /// as `screen`.
 fn oversized(resolution: &str, screen: Option<(u32, u32)>) -> bool {
@@ -1629,6 +1705,21 @@ mod tests {
         for value in RESOLUTIONS {
             assert!(!resolution_label(value, "x").is_empty());
         }
+    }
+
+    #[test]
+    fn the_motion_blur_is_set_in_the_titles_settings() {
+        let on = "<video>\n  <motionBlur value=\"true\" />\n  <motionBlurScale value=\"1.000000\" />\n</video>";
+        let off = with_motion_blur(on, false).unwrap();
+        assert!(off.contains("<motionBlur value=\"false\" />"));
+        assert!(off.contains("<motionBlurScale value=\"1.000000\" />"));
+        assert_eq!(with_motion_blur(&off, false), None, "already off");
+        assert_eq!(with_motion_blur(&off, true).as_deref(), Some(on));
+        assert_eq!(
+            with_motion_blur("<video />", false),
+            None,
+            "no such setting"
+        );
     }
 
     #[test]

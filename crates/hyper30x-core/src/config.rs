@@ -51,6 +51,10 @@ pub struct Config {
     /// `[lanzador].big_picture`: the launcher opens in Big Picture (full
     /// screen, for a controller); `None` is the default, yes.
     pub big_picture: Option<bool>,
+    /// `[pantalla].desenfoque_movimiento`: the title's motion blur, which the
+    /// launcher writes into the title's own settings before it starts;
+    /// `None` is the default, off (at the frame rates of a PC it smears).
+    pub motion_blur: Option<bool>,
 }
 
 /// What the launcher saves into the config file.
@@ -66,6 +70,7 @@ pub struct Settings {
     pub series_s: bool,
     pub ray_tracing: bool,
     pub big_picture: bool,
+    pub motion_blur: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -98,6 +103,8 @@ struct FileDisplay {
     fullscreen: Option<bool>,
     #[serde(rename = "resolucion")]
     resolution: Option<String>,
+    #[serde(rename = "desenfoque_movimiento")]
+    motion_blur: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -188,6 +195,7 @@ impl Config {
         cfg.ray_tracing = parsed.performance.ray_tracing;
         cfg.resolution = parsed.display.resolution;
         cfg.big_picture = parsed.launcher.big_picture;
+        cfg.motion_blur = parsed.display.motion_blur;
         Ok(cfg)
     }
 
@@ -237,6 +245,7 @@ impl Config {
             series_s: None,
             ray_tracing: None,
             big_picture: None,
+            motion_blur: None,
         })
     }
 
@@ -295,6 +304,10 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     display.insert(
         "resolucion".into(),
         Value::String(settings.resolution.clone()),
+    );
+    display.insert(
+        "desenfoque_movimiento".into(),
+        Value::Boolean(settings.motion_blur),
     );
     table.insert("pantalla".into(), Value::Table(display));
     let mut launcher = Table::new();
@@ -424,6 +437,7 @@ mod tests {
             (Some(false), Some(false), Some(false))
         );
         assert_eq!(parsed.launcher.big_picture, Some(true));
+        assert_eq!(parsed.display.motion_blur, Some(false));
     }
 
     #[test]
@@ -442,6 +456,7 @@ mod tests {
             series_s: false,
             ray_tracing: true,
             big_picture: false,
+            motion_blur: true,
         };
         save_settings(&path, &settings).unwrap();
         let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -463,6 +478,7 @@ mod tests {
         );
         assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
         assert_eq!(parsed.launcher.big_picture, Some(false));
+        assert_eq!(parsed.display.motion_blur, Some(true));
         // A missing file is made, folder and all.
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");
         save_settings(&fresh, &settings).unwrap();

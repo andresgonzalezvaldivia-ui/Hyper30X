@@ -10,6 +10,15 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.6.2",
+        date: "2026-11-27",
+        title: "Sin estelas al moverse",
+        notes: &[
+            "Desenfoque de movimiento apagado por defecto, y en los ajustes recomendados: con los FPS de un PC cada frame se mueve mucho y el del juego dejaba estelas detrás de todo lo que se movía.",
+            "El lanzador lo escribe en los ajustes del propio juego (settings.xml en su almacenamiento) antes de arrancar; el original queda al lado, en settings.xml.original. En Pantalla se puede volver a encender.",
+        ],
+    },
+    Release {
         version: "0.6.1",
         date: "2026-11-27",
         title: "Arranca siempre con Series S y ajustes recomendados",

@@ -45,6 +45,11 @@ completa = true
 # 1280x720, 1664x936, 1920x1080, 2560x1440, 3840x2160. The title renders at
 # 2/3 of it: smaller is faster.   env: HYPER30X_OUTPUT
 resolucion = "auto"
+# The title's motion blur, written by the launcher into the title's own
+# settings (storage\settings\settings.xml, the original kept beside it)
+# before it starts. Off by default: at a PC's frame rates each frame moves a
+# lot and the blur smears everything behind what moves.
+desenfoque_movimiento = false
 
 [lanzador]
 # The launcher opens in Big Picture: full screen, for a controller (A to
