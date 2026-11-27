@@ -316,16 +316,18 @@ impl Launcher {
         }
     }
 
-    /// What runs best on this PC: the fast profile, the size for its screen,
-    /// the Series S profile with less than 64 GB of RAM (less memory, and
-    /// less to copy each frame), no ray tracing (a third slower) and no
-    /// motion blur (it smears at these frame rates). The frame rate stays
-    /// as chosen.
+    /// What runs best on this PC: the ultra profile (measured the fastest and
+    /// smoothest on a Ryzen 9 5950X with an RX 6950 XT), the size for its
+    /// screen, the Series X console (with the low-memory mode it gets through the
+    /// start of play on 32 GB too; it keeps the title's own upscaler, not
+    /// FidelityFX, which runs on a fallback here and smears), no ray tracing
+    /// (a third slower) and no motion blur (it smears at these frame rates).
+    /// The frame rate stays as chosen.
     fn recommended(&self) -> Recommended {
         Recommended {
-            profile: Profile::Fast,
+            profile: Profile::Ultra,
             resolution: "auto",
-            series_s: profile::low_memory(self.memory),
+            series_s: false,
             ray_tracing: false,
             motion_blur: false,
         }
@@ -835,12 +837,11 @@ impl Launcher {
                 true,
                 "Ajustes recomendados para este PC",
                 Some(if recommended {
-                    "En uso: perfil rápido, la resolución de tu pantalla, Series S con menos de \
-                     64 GB de RAM, sin trazado de rayos ni desenfoque de movimiento."
+                    "En uso: perfil ultra, la resolución de tu pantalla, Series X, sin trazado \
+                     de rayos ni desenfoque de movimiento."
                 } else {
-                    "Perfil rápido, la resolución de tu pantalla, Series S con menos de 64 GB \
-                     de RAM, sin trazado de rayos ni desenfoque de movimiento: lo que mejor va \
-                     aquí."
+                    "Perfil ultra, la resolución de tu pantalla, Series X, sin trazado de rayos \
+                     ni desenfoque de movimiento: lo que mejor va aquí."
                 }),
                 |ui| {
                     if recommended {
@@ -1509,8 +1510,11 @@ fn profile_label(profile: Profile) -> &'static str {
 
 fn profile_detail(profile: Profile) -> &'static str {
     match profile {
-        Profile::Fast => "Las mejoras de velocidad medidas. El recomendado.",
-        Profile::Ultra => "El rápido y los parches del renderizador: más FPS, en pruebas.",
+        Profile::Fast => "Las mejoras de velocidad medidas, sin los parches del renderizador.",
+        Profile::Ultra => {
+            "El rápido y los parches del renderizador: medido, un 11-22 % más FPS y un \
+             tercio de los tirones. El recomendado."
+        }
         Profile::Safe => "Sin las vías más nuevas: si ves fallos gráficos o cuelgues.",
     }
 }

@@ -10,6 +10,16 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.7.0",
+        date: "2026-11-27",
+        title: "Más FPS: Ultra, Series X y Ryzen de dos chiplets",
+        notes: &[
+            "Medido en partida (Ryzen 9 5950X, RX 6950 XT, 32 GB, Series X a 1080p): el perfil Ultra sube de 11,7 a 13 FPS de media, un 22 % en los frames más pesados, y baja los frames de más de 100 ms del 41 % al 14 %. Ahora es el recomendado.",
+            "En los Ryzen de dos chiplets iguales (5900X, 5950X, 7950X, 9950X...) los hilos del emulador que se pasan el trabajo de cada frame van en el mismo chiplet: el 10 % más lento de los frames, de 175 a 144 ms.",
+            "Los ajustes recomendados pasan a Series X: así el juego usa su propio escalador y no FidelityFX, que en las RX 6000 va por una vía de respaldo y emborrona al moverse.",
+        ],
+    },
+    Release {
         version: "0.6.2",
         date: "2026-11-27",
         title: "Sin estelas al moverse",

@@ -93,6 +93,112 @@ fn l3_of_sets() -> Vec<(u32, u32)> {
     sizes
 }
 
+/// Which last-level cache (core complex) each processor set of group 0 is
+/// served by, as an index of those caches, by set id (none known: empty).
+fn complex_of_sets() -> Vec<(u32, usize)> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetLogicalProcessorInformationEx, GetSystemCpuSetInformation, RelationCache, SYSTEM_CPU_SET_INFORMATION,
+        SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+    };
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    // The caches of group 0: level and the processors each serves.
+    let mut caches: Vec<(u8, u64)> = Vec::new();
+    let mut bytes = 0u32;
+    // SAFETY: a size query, then the call into a buffer of that size.
+    unsafe { GetLogicalProcessorInformationEx(RelationCache, std::ptr::null_mut(), &mut bytes) };
+    let mut buffer = vec![0u64; (bytes as usize).div_ceil(8).max(1)];
+    // SAFETY: as above; the buffer holds `bytes` bytes, aligned for the records.
+    let ok = unsafe { GetLogicalProcessorInformationEx(RelationCache, buffer.as_mut_ptr().cast(), &mut bytes) };
+    let mut at = 0usize;
+    while ok != 0 && at + size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>() <= bytes as usize {
+        // SAFETY: a record inside the buffer; each says its own size.
+        let info = unsafe { &*(buffer.as_ptr().cast::<u8>().add(at).cast::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>()) };
+        if info.Size == 0 {
+            break;
+        }
+        if info.Relationship == RelationCache {
+            // SAFETY: a cache record (asked for), with at least its first group mask.
+            let cache = unsafe { &info.Anonymous.Cache };
+            let mask = unsafe { cache.Anonymous.GroupMask };
+            if mask.Group == 0 {
+                caches.push((cache.Level, mask.Mask as u64));
+            }
+        }
+        at += info.Size as usize;
+    }
+    // The last level only, each cache once.
+    let last = caches.iter().map(|c| c.0).max().unwrap_or(0);
+    let mut masks: Vec<u64> = caches.iter().filter(|c| c.0 == last).map(|c| c.1).collect();
+    masks.sort_unstable();
+    masks.dedup();
+    // Processor indices to set ids.
+    let mut bytes = 0u32;
+    // SAFETY: as for `cpu_sets`.
+    unsafe { GetSystemCpuSetInformation(std::ptr::null_mut(), 0, &mut bytes, GetCurrentProcess(), 0) };
+    let mut buffer = vec![0u64; (bytes as usize).div_ceil(8).max(1)];
+    // SAFETY: as above.
+    let ok = unsafe { GetSystemCpuSetInformation(buffer.as_mut_ptr().cast(), bytes, &mut bytes, GetCurrentProcess(), 0) };
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while ok != 0 && at + size_of::<SYSTEM_CPU_SET_INFORMATION>() <= bytes as usize {
+        // SAFETY: a record inside the buffer; each says its own size.
+        let info = unsafe { &*(buffer.as_ptr().cast::<u8>().add(at).cast::<SYSTEM_CPU_SET_INFORMATION>()) };
+        if info.Size == 0 {
+            break;
+        }
+        // SAFETY: the record's type is CpuSet (the only one there is).
+        let set = unsafe { &info.Anonymous.CpuSet };
+        let p = u32::from(set.LogicalProcessorIndex);
+        if set.Group == 0
+            && p < 64
+            && let Some(index) = masks.iter().position(|m| m >> p & 1 != 0)
+        {
+            out.push((set.Id, index));
+        }
+        at += info.Size as usize;
+    }
+    out
+}
+
+/// `HYPER30X_ONE_COMPLEX`: on a processor of two or more core complexes alike
+/// (Ryzen 9 5900X, 5950X, 7900X, 7950X, 9900X, 9950X: two dies of eight or
+/// six cores, each with its own last-level cache), 1 keeps the threads a
+/// frame waits for, and those they hand their work to, on the first complex;
+/// 2 the whole process, the title's threads too. Every hand-over between two
+/// threads on different complexes crosses the link between the dies, slower
+/// the slower the memory (its clock is the memory's). 0, or unset: as
+/// before, anywhere.
+fn one_complex() -> u32 {
+    static ON: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("HYPER30X_ONE_COMPLEX")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|&n| n <= 2)
+            .unwrap_or(0)
+    })
+}
+
+/// The sets of the first core complex (`complex`: its cache's index by set
+/// id), the one that serves the lowest set, where there are two or more of
+/// at least eight sets each; else none.
+fn fast_by_complex(sets: &[(u32, u8, u8)], complex: &[(u32, usize)]) -> Vec<u32> {
+    let of = |id: u32| complex.iter().find(|c| c.0 == id).map(|c| c.1);
+    let mut counts = std::collections::BTreeMap::<usize, usize>::new();
+    for set in sets {
+        if let Some(c) = of(set.0) {
+            *counts.entry(c).or_default() += 1;
+        }
+    }
+    if counts.len() < 2 || counts.values().any(|&n| n < 8) {
+        return Vec::new();
+    }
+    let Some(first) = sets.iter().min_by_key(|s| s.0).and_then(|s| of(s.0)) else {
+        return Vec::new();
+    };
+    sets.iter().filter(|s| of(s.0) == Some(first)).map(|s| s.0).collect()
+}
+
 /// Whether the cores of the largest last-level cache count as the fast
 /// ones where all cores are of one class (`HYPER30X_CACHE_CORES=0`: not).
 /// On a processor with two core complexes of which one has the stacked cache
@@ -137,11 +243,21 @@ fn fast_by_cache(sets: &[(u32, u8, u8)], l3: &[(u32, u32)]) -> Vec<u32> {
 /// moment (else whether there could be any, for threads to ask at all).
 fn fast_sets(sets: &[(u32, u8, u8)], now: bool) -> Vec<u32> {
     let by_class = fast_by_class(sets);
-    if !by_class.is_empty() || (now && !cache_cores()) {
+    if !by_class.is_empty() {
         return by_class;
     }
-    static L3: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
-    fast_by_cache(sets, L3.get_or_init(l3_of_sets))
+    if !now || cache_cores() {
+        static L3: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
+        let by_cache = fast_by_cache(sets, L3.get_or_init(l3_of_sets));
+        if !by_cache.is_empty() {
+            return by_cache;
+        }
+    }
+    if one_complex() > 0 {
+        static COMPLEX: std::sync::OnceLock<Vec<(u32, usize)>> = std::sync::OnceLock::new();
+        return fast_by_complex(sets, COMPLEX.get_or_init(complex_of_sets));
+    }
+    Vec::new()
 }
 
 fn fast_of(sets: &[(u32, u8, u8)]) -> Vec<u32> {
@@ -187,11 +303,20 @@ pub(crate) fn settle() {
     let fast = fast_of(&sets);
     let one = one_core(&sets).filter(|_| lane_core());
     let others: &[u32] = one.as_ref().map_or(&[], |o| &o.1);
+    // `HYPER30X_ONE_COMPLEX=2`: every thread that asked for nothing, the
+    // title's among them, on the fast sets as well.
+    let process: &[u32] = if !others.is_empty() {
+        others
+    } else if one_complex() == 2 {
+        &fast
+    } else {
+        &[]
+    };
     let null = std::ptr::null::<u32>();
     // SAFETY: our own process and the system's own set ids (none: all).
     unsafe {
-        let at = if others.is_empty() { null } else { others.as_ptr() };
-        SetProcessDefaultCpuSets(GetCurrentProcess(), at, others.len() as u32);
+        let at = if process.is_empty() { null } else { process.as_ptr() };
+        SetProcessDefaultCpuSets(GetCurrentProcess(), at, process.len() as u32);
     }
     let helpers: Vec<u32> = match &one {
         Some((own, _)) => fast.iter().copied().filter(|id| !own.contains(id)).collect(),
@@ -210,8 +335,10 @@ pub(crate) fn settle() {
         fast = fast.len(),
         of = sets.len(),
         by_cache = fast_by_class(&sets).is_empty() && !fast.is_empty(),
+        one_complex = one_complex(),
+        whole_process = !process.is_empty() && others.is_empty(),
         threads = ASKED.lock().unwrap_or_else(|e| e.into_inner()).len(),
-        "our threads' processors (HYPER30X_CACHE_CORES)"
+        "our threads' processors (HYPER30X_CACHE_CORES, HYPER30X_ONE_COMPLEX)"
     );
 }
 
@@ -320,6 +447,31 @@ mod tests {
         // A larger cache of under eight sets: nothing.
         let few: Vec<(u32, u32)> = (0..32).map(|i| (256 + i, if i < 4 { 64 * MB } else { 32 * MB })).collect();
         assert!(fast_by_cache(&sets, &few).is_empty());
+    }
+
+    #[test]
+    fn the_first_of_two_complexes_alike_takes_the_work() {
+        // Two dies of eight cores, sixteen sets each (5950X, 7950X, 9950X).
+        let sets = alike(32);
+        let two: Vec<(u32, usize)> = (0..32).map(|i| (256 + i, (i / 16) as usize)).collect();
+        assert_eq!(fast_by_complex(&sets, &two), (256..272).collect::<Vec<_>>());
+        // The cache indices the other way round: still the die of the lowest set.
+        let flipped: Vec<(u32, usize)> = (0..32).map(|i| (256 + i, 1 - (i / 16) as usize)).collect();
+        assert_eq!(fast_by_complex(&sets, &flipped), (256..272).collect::<Vec<_>>());
+        // Two dies of six cores (5900X, 7900X: twelve sets each).
+        let twelve: Vec<(u32, usize)> = (0..24).map(|i| (256 + i, (i / 12) as usize)).collect();
+        assert_eq!(fast_by_complex(&alike(24), &twelve), (256..268).collect::<Vec<_>>());
+        // One die: nothing.
+        let one: Vec<(u32, usize)> = (0..16).map(|i| (256 + i, 0)).collect();
+        assert!(fast_by_complex(&alike(16), &one).is_empty());
+        // Four complexes of four cores (3950X: eight sets each): the first.
+        let small: Vec<(u32, usize)> = (0..32).map(|i| (256 + i, (i / 8) as usize)).collect();
+        assert_eq!(fast_by_complex(&sets, &small), (256..264).collect::<Vec<_>>());
+        // Complexes of under eight sets: too few to hold the work.
+        let tiny: Vec<(u32, usize)> = (0..16).map(|i| (256 + i, (i / 4) as usize)).collect();
+        assert!(fast_by_complex(&alike(16), &tiny).is_empty());
+        // Not known: nothing.
+        assert!(fast_by_complex(&sets, &[]).is_empty());
     }
 
     #[test]

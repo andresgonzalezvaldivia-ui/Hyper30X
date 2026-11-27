@@ -23,6 +23,12 @@ pub const COMMON: &[(&str, &str)] = &[
     ("HYPER30X_D3D12_DRED", "light"),
     // The pipelines the title creates are written down, for `prepare`.
     ("HYPER30X_PIPELINE_BOOK", "1"),
+    // On a Ryzen of two dies alike (5900X, 5950X, 7950X, 9950X...) the
+    // threads a frame waits for, and their helpers, on the first die: on a
+    // 5950X with its memory at 2133 MHz, Series X at 1080p, the slowest
+    // tenth of the frames went from 175 to 144 ms and the frames over 100 ms
+    // from 41 % to 30 %. Nothing on other processors.
+    ("HYPER30X_ONE_COMPLEX", "1"),
 ];
 
 /// The fast profile adds the newest ways: list calls written down and
@@ -42,7 +48,10 @@ pub const SAFE: &[(&str, &str)] = &[("HYPER30X_UNDER_WIDE", "0"), ("HYPER30X_LAN
 /// there while they are tested (measured on an RX 7900 XTX: 57-75 ms a frame
 /// to about 45): the constants heap read in place, descriptor tables that
 /// report their slots, constant buffers read in place, the write guards'
-/// shared lock and the heaps' records asked for at submit.
+/// shared lock and the heaps' records asked for at submit. On an RX 6950 XT
+/// with a Ryzen 9 5950X, Series X at 1080p, six minutes of play without a
+/// fault: 13.0 fps on average against 11.7, frames over 100 ms 14 % against
+/// 41 %, the heaviest frames 22 % faster. The launcher recommends it.
 pub const ULTRA: &[(&str, &str)] = &[
     ("HYPER30X_PORT_CONSTANTS", "1"),
     ("HYPER30X_PORT_DESCRIPTORS", "1"),
