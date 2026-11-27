@@ -1,28 +1,33 @@
 //! The title's picture: over the whole screen or in a window
 //! (`[pantalla] completa`, `HYPER30X_FULLSCREEN`, `lifecycle` in the HLE
 //! crate), and its output size (`[pantalla] resolucion`, `HYPER30X_OUTPUT`).
-//! `auto` takes the largest of the title's sizes that fits the screen: a
-//! 1280x720 screen is no longer drawn at 3840x2160 and shrunk (the title
-//! renders at two thirds of its output, so that is 9 times fewer pixels).
+//! `auto` takes the largest of the title's sizes that fits the screen, but
+//! never less than 1920x1080, the smallest output the base was played at
+//! (1280x720 and 1664x936 are there to pick, untested): a smaller screen is
+//! no longer drawn at 3840x2160 and shrunk (the title renders at two thirds
+//! of its output: 4 times fewer pixels).
 
 use hyper30x_loader::resolution::{MODES, parse_output};
 
 /// The title's own output size on a Series X: no switch needed for it.
 const CONSOLE: (u32, u32) = (3840, 2160);
 
+/// The smallest output `auto` takes.
+pub const TESTED: (u32, u32) = (1920, 1080);
+
 /// The output size `setting` asks for on `screen`: `auto` (or nothing) the
-/// largest title size that fits it, the smallest when none does; `None`
-/// for an unknown setting or an unknown screen.
+/// largest title size that fits it and is at least [`TESTED`]; `None` for
+/// an unknown setting or an unknown screen.
 pub fn output_for(setting: Option<&str>, screen: Option<(u32, u32)>) -> Option<(u32, u32)> {
     match setting.map(str::trim) {
         None | Some("") | Some("auto") => {
             let (w, h) = screen?;
             MODES
                 .iter()
-                .filter(|&&(mw, mh)| mw <= w && mh <= h)
+                .filter(|&&(mw, mh)| mw <= w && mh <= h && mw * mh >= TESTED.0 * TESTED.1)
                 .max_by_key(|&&(mw, mh)| mw * mh)
                 .copied()
-                .or(Some(MODES[0]))
+                .or(Some(TESTED))
         }
         Some(spec) => parse_output(spec),
     }
@@ -100,18 +105,40 @@ mod tests {
 
     #[test]
     fn auto_takes_the_largest_size_that_fits() {
-        assert_eq!(output_for(None, Some((1280, 720))), Some((1280, 720)));
-        assert_eq!(output_for(Some("auto"), Some((1366, 768))), Some((1280, 720)));
-        assert_eq!(output_for(Some("auto"), Some((1920, 1200))), Some((1920, 1080)));
-        assert_eq!(output_for(Some("auto"), Some((2560, 1440))), Some((2560, 1440)));
-        assert_eq!(output_for(Some("auto"), Some((7680, 4320))), Some((3840, 2160)));
-        assert_eq!(output_for(Some("auto"), Some((800, 600))), Some((1280, 720)));
+        assert_eq!(output_for(None, Some((1280, 720))), Some((1920, 1080)));
+        assert_eq!(
+            output_for(Some("auto"), Some((1280, 960))),
+            Some((1920, 1080))
+        );
+        assert_eq!(
+            output_for(Some("auto"), Some((1920, 1200))),
+            Some((1920, 1080))
+        );
+        assert_eq!(
+            output_for(Some("auto"), Some((2560, 1440))),
+            Some((2560, 1440))
+        );
+        assert_eq!(
+            output_for(Some("auto"), Some((7680, 4320))),
+            Some((3840, 2160))
+        );
+        assert_eq!(
+            output_for(Some("auto"), Some((800, 600))),
+            Some((1920, 1080))
+        );
         assert_eq!(output_for(Some("auto"), None), None);
     }
 
     #[test]
     fn a_named_size_must_be_the_titles() {
-        assert_eq!(output_for(Some("1920x1080"), Some((1280, 720))), Some((1920, 1080)));
+        assert_eq!(
+            output_for(Some("1920x1080"), Some((1280, 720))),
+            Some((1920, 1080))
+        );
+        assert_eq!(
+            output_for(Some("1280x720"), Some((3840, 2160))),
+            Some((1280, 720))
+        );
         assert_eq!(output_for(Some("1000x1000"), Some((1280, 720))), None);
     }
 }

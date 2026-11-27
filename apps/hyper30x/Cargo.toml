@@ -24,7 +24,7 @@ tracing.workspace = true
 eframe = { version = "0.33.3", default-features = false, features = ["glow", "default_fonts"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile.workspace = true
@@ -34,8 +34,12 @@ name = "Hyper30X"
 path = "src/main.rs"
 
 [features]
+# Hyper30X is built and played with the diagnostics in, as the base is
+# measured and played (its scripts/play.ps1): the same code, and device-removed
+# data (HYPER30X_D3D12_DRED=light) when the card gives up.
+default = ["diagnostics"]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,
-# the host debug layer, scripted keys). Off in a plain release build.
+# the host debug layer, scripted keys).
 diagnostics = [
     "hyper30x-core/diagnostics",
     "hyper30x-hle/diagnostics",

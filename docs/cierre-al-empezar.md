@@ -1,0 +1,113 @@
+# El cierre al empezar la partida (0x887A0005)
+
+Investigado el 2026-11-26 y 27 en un PC con Ryzen 9 5950X, 32 GB de RAM,
+Radeon RX 6950 XT (16 GB, driver 32.0.21045.16010, octubre de 2026), Windows
+11 y pantalla de 1280x960. Versión con diagnósticos (`HYPER30X_D3D12_DRED=light`).
+
+## Qué pasa
+
+El juego carga bien (logos, menús, pantallas de carga a 30 fps) y se cierra
+en los primeros segundos de la partida, entre 260 y 530 s después de arrancar:
+de 3 a 13 draws por frame se pasa a más de 3.000, con frames de 1 a 4 s, y el
+proceso crece de unos 10 a 17-18 GB en pocos segundos. El código de salida es
+0x887A0005 (dispositivo eliminado) y el motivo que da Direct3D es 0x887A0007,
+`DXGI_ERROR_DEVICE_RESET`.
+
+## Lo que se sabe
+
+- **Windows reinició la GPU por un TDR que no fue nuestro.** Con la capa de
+  depuración de D3D12 (`HYPER30X_D3D12_DEBUG=1`) el motivo dice: «The hardware
+  took an unreasonable amount of time to execute a command on a different
+  Device Context, or the hardware crashed/hung. As a result, the TDR [...] has
+  been triggered. The current Device Context was NOT executing commands when
+  the hang occurred.»
+- **Ninguna lista nuestra estaba en la GPU**: las migas de pan de DRED vienen
+  vacías y no hay dirección de fallo de página. El hilo que envía estaba
+  preparando el siguiente envío (26-47 listas) o entre dos envíos.
+- **No es falta de memoria.** La capa de depuración dice además «Kernel memory
+  failure», pero en la prueba con el perfil Series S quedaban 4,6-6,4 GB de RAM
+  disponibles al cerrarse; la memoria de vídeo nunca pasó de 6,3 de 15,5 GB.
+- Windows no apunta un evento 4101 (TDR del adaptador entero) ni un
+  LiveKernelEvent: fue un reinicio de un motor de la GPU.
+- El mismo PC se apagó de golpe cuatro veces: el 2026-11-24, dos el
+  2026-11-26 (16:31 y 18:43) y el 2026-11-27 hacia las 14:09. El último fue
+  sin que el emulador escribiera nada en sus carpetas desde las 7:40. Windows
+  lo apunta como Kernel-Power 41 sin código de pantalla azul, sin errores de
+  hardware (WHEA) y sin volcado (`MEMORY.DMP` no existe y `Minidump` está
+  vacío). El compilador de shaders de AMD (`amdxc64.dll`) se cayó además tres
+  veces con la versión anterior del emulador.
+- El equipo: placa ASUS ROG Crosshair VIII Formula con BIOS 3801 (julio de
+  2021), RAM G.Skill DDR4-4000 (2 × 16 GB) a 2133 MHz (el perfil DOCP/XMP
+  está apagado, así que la RAM no va forzada) y AMD Software 26.10.1, sin el
+  ajuste automático de la GPU activo (`PP_AutoODActive = 0`) y con Radeon
+  Anti-Lag encendido. El archivo de paginación solo está en D:.
+
+## Pruebas
+
+| Prueba | Resultado |
+|---|---|
+| Salida 1280x720, perfil rápido, 16 hilos de pipelines (la del lanzador 0.4.0) | se cierra a los 261 s |
+| Igual con 4 hilos de pipelines (`HYPER30X_PIPELINE_WORKERS=4`) | se cierra a los 307 s, sin ningún pipeline compilándose |
+| Salida 1920x1080 (la menor que probaron los autores de la base) | se cierra a los 315 s |
+| 1920x1080, perfil seguro, sin la cola que mantiene despierta la GPU (`HYPER30X_CARD_AWAKE=0`) ni la cola de copia del relevo (`HYPER30X_RELAY_COPY=0`) | se cierra a los 385 s |
+| Rápido a 1920x1080 con la capa de depuración | se cierra a los 430 s: TDR de otro contexto |
+| Perfil Series S, 64 listas en vuelo (`HYPER30X_LATE_WAIT_LISTS=64`), sin listas ociosas (`HYPER30X_LIST_POOL=0`) | aguanta unos 20 s de partida y se cierra a los 532 s, con 5-6 GB de RAM libres |
+| El usuario: perfil seguro, 3840x2160, pantalla completa | se cierra igual |
+| Rápido a 1920x1080 con Wallpaper Engine en pausa (usaba el decodificador de vídeo de la GPU al 48 %) | se cierra a los 275 s |
+
+No lo cambian la resolución, los hilos de pipelines, el perfil, nuestras colas
+aparte de la de dibujo, la memoria ni el fondo animado. La planificación de GPU
+por hardware (HAGS) está apagada en esta tarjeta (el driver no la admite) y la
+grabación de AMD (Instant Replay) también; DirectStorage se emula en la CPU.
+
+## Qué probar después
+
+Lo que queda está fuera del emulador, en el sistema; lo decide el dueño del
+PC. Los dos primeros son valores del registro de Windows: cada comando pide
+el permiso de administrador él solo (Windows pregunta si permites los
+cambios), y hace falta reiniciar después de aplicarlos y después de
+deshacerlos. Una PowerShell normal no puede guardarlos: da el error «No se
+permite el acceso al Registro solicitado».
+
+1. Dar más tiempo a la GPU antes del TDR (si lo que tarda es lento pero no
+   está colgado) y apagar los planos superpuestos de Windows (MPO), causa
+   conocida de reinicios de la GPU con juegos en ventana o sin bordes:
+   `TdrDelay = 10` y `TdrDdiDelay = 20` en
+   `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers` y
+   `OverlayTestMode = 5` en `HKLM\SOFTWARE\Microsoft\Windows\Dwm`.
+
+   ```powershell
+   Start-Process cmd -Verb RunAs -Wait -ArgumentList '/c reg add HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers /v TdrDelay /t REG_DWORD /d 10 /f && reg add HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers /v TdrDdiDelay /t REG_DWORD /d 20 /f && reg add HKLM\SOFTWARE\Microsoft\Windows\Dwm /v OverlayTestMode /t REG_DWORD /d 5 /f'
+   ```
+
+   Para deshacerlo:
+
+   ```powershell
+   Start-Process cmd -Verb RunAs -Wait -ArgumentList '/c reg delete HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers /v TdrDelay /f & reg delete HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers /v TdrDdiDelay /f & reg delete HKLM\SOFTWARE\Microsoft\Windows\Dwm /v OverlayTestMode /f'
+   ```
+2. Que Windows guarde el motivo del próximo apagón, con un archivo de volcado
+   propio en D: (`DedicatedDumpFile`), ya que el de paginación no está en C:.
+   Si fue una pantalla azul, el código sale después en el visor de eventos
+   (evento 1001) y en `C:\Windows\Minidump`; si no sale nada, fue un corte de
+   corriente o un cuelgue del hardware. Se deshace borrando los dos valores.
+
+   ```powershell
+   Start-Process cmd -Verb RunAs -Wait -ArgumentList '/c reg add HKLM\SYSTEM\CurrentControlSet\Control\CrashControl /v DedicatedDumpFile /t REG_SZ /d D:\volcado.sys /f && reg add HKLM\SYSTEM\CurrentControlSet\Control\CrashControl /v DumpFileSize /t REG_DWORD /d 1024 /f'
+   ```
+3. Quitar cualquier overclock o undervolt de la GPU (Adrenalin, Ajuste) y del
+   procesador (PBO o Curve Optimizer en la BIOS), y vigilar la fuente: las
+   gráficas de esta gama tienen picos de consumo muy cortos y altos, y un
+   apagón de golpe puede venir de la alimentación.
+4. Actualizar la BIOS de la placa: la 3801 es de julio de 2021 y ASUS sacó
+   después varias versiones con arreglos de estabilidad para los Ryzen 5000.
+5. Pasar el diagnóstico de memoria de Windows (`mdsched.exe`: reinicia el PC y
+   tarda unos 20 minutos); la RAM no se ha probado nunca.
+6. Reinstalar el driver de AMD limpio (o el anterior al de octubre de 2026), o
+   capturar el cuelgue con Radeon GPU Detective de AMD, que dice qué cola y qué
+   comando se colgaron aunque no sean nuestros.
+7. Avisar a los autores de la base: lo prueban en RX 7900 XTX (RDNA 3) y
+   RX 9070 XT (RDNA 4), no en RDNA 2.
+
+Cuando el PC sea estable, encender el perfil DOCP de la RAM (es de 4000 MHz y
+va a 2133) daría bastante velocidad al emulador, que depende mucho del
+procesador.

@@ -91,7 +91,18 @@ struct Launcher {
     fullscreen: bool,
     /// `auto` or one of the title's output sizes.
     resolution: String,
+    /// More than 30 fps (`[rendimiento].mas_fps`).
+    unlocked_fps: bool,
+    /// The Series S profile (`--console series-s`).
+    series_s: bool,
+    /// The title's ray-traced indirect light.
+    ray_tracing: bool,
     gpu: Option<hyper30x_gpu::adapter::Gpu>,
+    /// The PC's memory and the system drive's free space, looked at once.
+    memory: Option<u64>,
+    system_free: Option<u64>,
+    /// Whether this build prepared the title (`prepare`).
+    prepared: bool,
     listening: Option<Listening>,
     /// The action just given a key, and when: the click that gave a mouse
     /// button ends on its button and is not a new click there.
@@ -99,6 +110,9 @@ struct Launcher {
     game: Option<Child>,
     /// `Hyper30X prepare`, while it runs.
     preparing: Option<Child>,
+    /// The last time the game ended with an error: its code and the report
+    /// put on the clipboard.
+    crash: Option<(u32, String)>,
     /// The last thing worth telling, and whether it went wrong.
     status: Option<(String, bool)>,
     settings_file: Option<PathBuf>,
@@ -142,12 +156,22 @@ impl Launcher {
                 .unwrap_or(1.0),
             invert_y: config.invert_y.unwrap_or(false),
             fullscreen: config.fullscreen.unwrap_or(true),
-            resolution: config.resolution.clone().unwrap_or_else(|| "auto".to_owned()),
+            resolution: config
+                .resolution
+                .clone()
+                .unwrap_or_else(|| "auto".to_owned()),
+            unlocked_fps: config.unlocked_fps.unwrap_or(false),
+            series_s: config.series_s.unwrap_or(false),
+            ray_tracing: config.ray_tracing.unwrap_or(false),
             gpu: hyper30x_gpu::adapter::preferred_gpu(),
+            memory: crate::system::memory(),
+            system_free: crate::system::free_space(&crate::system::system_drive()),
+            prepared: crate::system::prepared(&config.cache_dir),
             listening: None,
             assigned: None,
             game: None,
             preparing: None,
+            crash: None,
             status: None,
             settings_file: config.settings_file().ok(),
             cache_dir: config.cache_dir.clone(),
@@ -159,6 +183,9 @@ impl Launcher {
                 invert_y: false,
                 fullscreen: true,
                 resolution: String::new(),
+                unlocked_fps: false,
+                series_s: false,
+                ray_tracing: false,
             },
             warnings,
         };
@@ -171,6 +198,7 @@ impl Launcher {
         match self.profile {
             Profile::Fast => "rapido",
             Profile::Safe => "seguro",
+            Profile::Ultra => "ultra",
         }
     }
 
@@ -182,6 +210,9 @@ impl Launcher {
             invert_y: self.invert_y,
             fullscreen: self.fullscreen,
             resolution: self.resolution.clone(),
+            unlocked_fps: self.unlocked_fps,
+            series_s: self.series_s,
+            ray_tracing: self.ray_tracing,
         }
     }
 
@@ -238,11 +269,15 @@ impl Launcher {
         if self.unsaved() && !self.save() {
             return;
         }
+        let series_s = self.series_s;
         let started = in_console(|c| {
             c.arg("run")
                 .arg(&exe)
                 .arg("--execute")
                 .env("HYPER30X_PERFIL", self.profile_name());
+            if series_s {
+                c.args(["--console", "series-s"]);
+            }
         });
         match started {
             Ok(child) => {
@@ -256,6 +291,48 @@ impl Launcher {
         }
     }
 
+    /// What the clipboard gets when the game ends with `code`.
+    fn crash_report(&self, code: u32) -> String {
+        let title = match &self.title {
+            Some(Ok(t)) => format!("{} (título {:08X})", t.name, t.title_id),
+            _ => "?".to_owned(),
+        };
+        let gpu = self.gpu.as_ref().map_or("?".to_owned(), |g| {
+            format!(
+                "{} ({}, {} MB)",
+                g.name,
+                hyper30x_gpu::adapter::vendor_name(g.vendor),
+                g.memory_mb
+            )
+        });
+        let yes = |on: bool| if on { "sí" } else { "no" }.to_owned();
+        let gb = |bytes: Option<u64>| {
+            bytes.map_or("?".to_owned(), |b| format!("{} GB", crate::system::gb(b)))
+        };
+        let context = [
+            ("Juego", title),
+            ("GPU", gpu),
+            ("RAM", gb(self.memory)),
+            ("Libre en el disco del sistema", gb(self.system_free)),
+            ("Perfil", self.profile_name().to_owned()),
+            ("Resolución", self.resolution.clone()),
+            ("Pantalla completa", yes(self.fullscreen)),
+            ("Más de 30 FPS", yes(self.unlocked_fps)),
+            ("Series S", yes(self.series_s)),
+            ("Trazado de rayos", yes(self.ray_tracing)),
+            ("Preparado", yes(self.prepared)),
+        ];
+        let log = match &self.title {
+            Some(Ok(t)) => self
+                .data_dir
+                .join(format!("{:08X}", t.title_id))
+                .join("crashes.log"),
+            _ => self.data_dir.join("crashes.log"),
+        };
+        let last = crate::crash::last_entry(&log, 4000);
+        crate::crash::report(code, &context, last.as_deref())
+    }
+
     /// Translates every shader and makes the pipelines runs used, in a
     /// console of its own (`Hyper30X prepare`).
     fn prepare(&mut self) {
@@ -265,20 +342,32 @@ impl Launcher {
         }) {
             Ok(child) => {
                 self.preparing = Some(child);
-                self.tell("Preparando el juego en la consola Hyper30X: unos minutos.", false);
+                self.tell(
+                    "Preparando el juego en la consola Hyper30X: unos minutos.",
+                    false,
+                );
             }
             Err(e) => self.tell(format!("No pude preparar el juego: {e}"), true),
         }
     }
 
     fn poll_preparing(&mut self) {
-        let Some(child) = &mut self.preparing else { return };
+        let Some(child) = &mut self.preparing else {
+            return;
+        };
         if let Ok(Some(status)) = child.try_wait() {
             self.preparing = None;
+            self.prepared = crate::system::prepared(&self.cache_dir);
             if status.success() {
-                self.tell("Juego preparado: la próxima partida cargará más rápido.", false);
+                self.tell(
+                    "Juego preparado: la próxima partida cargará más rápido.",
+                    false,
+                );
             } else {
-                self.tell(format!("La preparación terminó con un error ({status}): mira su consola."), true);
+                self.tell(
+                    format!("La preparación terminó con un error ({status}): mira su consola."),
+                    true,
+                );
             }
         }
     }
@@ -287,17 +376,29 @@ impl Launcher {
         let Some(child) = &mut self.game else { return };
         match child.try_wait() {
             Ok(None) => {}
+            Ok(Some(status)) if status.success() => {
+                self.game = None;
+                self.crash = None;
+                self.tell("El juego terminó.", false);
+            }
             Ok(Some(status)) => {
                 self.game = None;
-                let failed = !status.success();
+                let code = status.code().unwrap_or(-1) as u32;
+                let report = self.crash_report(code);
+                let copied = crate::crash::copy_to_clipboard(&report);
                 self.tell(
-                    if failed {
-                        format!("El juego terminó con un error ({status}). Mira la consola o crashes.log.")
-                    } else {
-                        "El juego terminó.".to_owned()
-                    },
-                    failed,
+                    format!(
+                        "El juego se cerró: {code:#010X}, {}.{}",
+                        crate::crash::meaning(code),
+                        if copied {
+                            " Informe copiado al portapapeles."
+                        } else {
+                            ""
+                        }
+                    ),
+                    true,
                 );
+                self.crash = Some((code, report));
             }
             Err(e) => {
                 self.game = None;
@@ -482,9 +583,32 @@ impl Launcher {
             );
             ui.radio_value(
                 &mut self.profile,
+                Profile::Ultra,
+                "Ultra: el rápido y los parches del renderizador (más FPS, en pruebas)",
+            );
+            ui.radio_value(
+                &mut self.profile,
                 Profile::Safe,
                 "Seguro: sin ellas, si ves fallos gráficos o cuelgues",
             );
+            ui.add_space(6.0);
+            egui::CollapsingHeader::new(RichText::new("Opciones avanzadas").color(TEXT))
+                .id_salt("avanzadas")
+                .default_open(self.unlocked_fps || self.series_s || self.ray_tracing)
+                .show(ui, |ui| {
+                    ui.checkbox(
+                        &mut self.unlocked_fps,
+                        "Más de 30 FPS (menús y vídeos a 60; en la calle depende de tu GPU)",
+                    );
+                    ui.checkbox(
+                        &mut self.series_s,
+                        "Perfil Series S: 1080p, menos memoria y algo más rápido",
+                    );
+                    ui.checkbox(
+                        &mut self.ray_tracing,
+                        "Trazado de rayos: interiores iluminados, un tercio más lento",
+                    );
+                });
             ui.add_space(8.0);
             match &self.gpu {
                 Some(gpu) => ui.label(
@@ -503,6 +627,79 @@ impl Launcher {
         });
         card(ui, |ui| self.display_card(ui));
         card(ui, |ui| self.prepare_card(ui));
+        card(ui, |ui| self.system_card(ui));
+    }
+
+    /// What the PC has that the title needs: memory, room on the system
+    /// drive (the GPU driver's shader cache is there) and the preparation.
+    fn system_card(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new("Estado del PC")
+                .size(16.0)
+                .strong()
+                .color(TEXT),
+        );
+        ui.add_space(4.0);
+        let row =
+            |ui: &mut egui::Ui, good: bool, text: String| {
+                ui.label(
+                    RichText::new(format!("{}  {text}", if good { "✔" } else { "⚠" }))
+                        .color(if good { OK } else { WARNING }),
+                );
+            };
+        match self.memory {
+            Some(bytes) => {
+                let gb = crate::system::gb(bytes);
+                let enough = !profile::low_memory(Some(bytes));
+                row(
+                    ui,
+                    enough,
+                    if enough {
+                        format!("Memoria: {gb} GB")
+                    } else {
+                        format!(
+                            "Memoria: {gb} GB. Al empezar la partida el juego pide de golpe más \
+                             de 20 GB: cierra el navegador, los lanzadores de juegos y otros \
+                             programas antes de jugar."
+                        )
+                    },
+                );
+            }
+            None => row(ui, false, "Memoria: no pude leerla".to_owned()),
+        }
+        if let Some(bytes) = self.system_free {
+            let gb = crate::system::gb(bytes);
+            let enough = bytes >= 10 << 30;
+            let drive = crate::system::system_drive().display().to_string();
+            let drive = drive.trim_end_matches('\\');
+            row(
+                ui,
+                enough,
+                if enough {
+                    format!("Espacio libre en {drive} {gb} GB")
+                } else {
+                    format!(
+                        "Espacio libre en {drive} {gb} GB. El driver de la GPU guarda ahí sus shaders: \
+                         deja al menos 10 GB libres o la carga irá más lenta."
+                    )
+                },
+            );
+        }
+        row(
+            ui,
+            self.prepared,
+            if self.prepared {
+                "Juego preparado con esta versión".to_owned()
+            } else {
+                "Juego sin preparar con esta versión: pulsa «Preparar shaders» (arriba)".to_owned()
+            },
+        );
+        ui.add_space(6.0);
+        if ui.add(secondary_button("Volver a mirar")).clicked() {
+            self.memory = crate::system::memory();
+            self.system_free = crate::system::free_space(&crate::system::system_drive());
+            self.prepared = crate::system::prepared(&self.cache_dir);
+        }
     }
 
     /// JUGAR, always in sight below the play page, with what happened last.
@@ -540,6 +737,32 @@ impl Launcher {
                 if let Some((text, failed)) = &self.status {
                     ui.label(RichText::new(text).color(if *failed { ERROR } else { OK }));
                 }
+                if let Some((code, report)) = self.crash.clone() {
+                    ui.horizontal(|ui| {
+                        if ui.add(secondary_button("Copiar informe")).clicked() {
+                            let copied = crate::crash::copy_to_clipboard(&report);
+                            self.tell(
+                                if copied {
+                                    "Informe copiado al portapapeles."
+                                } else {
+                                    "No pude copiar el informe."
+                                },
+                                !copied,
+                            );
+                        }
+                        let safe_retry =
+                            crate::crash::is_gpu(code) && self.profile != Profile::Safe;
+                        if safe_retry
+                            && ui
+                                .add_enabled(ready, primary_button("Reintentar en modo seguro"))
+                                .clicked()
+                        {
+                            self.profile = Profile::Safe;
+                            self.crash = None;
+                            self.launch();
+                        }
+                    });
+                }
             });
         });
     }
@@ -557,6 +780,7 @@ impl Launcher {
         let label = |value: &str| match value {
             "auto" => format!("Automática ({auto})"),
             "3840x2160" => "3840x2160 (la de la consola)".to_owned(),
+            "1280x720" | "1664x936" => format!("{value} (experimental)"),
             other => other.to_owned(),
         };
         ui.horizontal(|ui| {
@@ -565,7 +789,14 @@ impl Launcher {
                 .selected_text(label(&self.resolution))
                 .width(240.0)
                 .show_ui(ui, |ui| {
-                    for value in ["auto", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"] {
+                    for value in [
+                        "auto",
+                        "1280x720",
+                        "1664x936",
+                        "1920x1080",
+                        "2560x1440",
+                        "3840x2160",
+                    ] {
                         ui.selectable_value(&mut self.resolution, value.to_owned(), label(value));
                     }
                 });
@@ -581,7 +812,12 @@ impl Launcher {
     }
 
     fn prepare_card(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Preparar el juego").size(16.0).strong().color(TEXT));
+        ui.label(
+            RichText::new("Preparar el juego")
+                .size(16.0)
+                .strong()
+                .color(TEXT),
+        );
         ui.add_space(4.0);
         ui.label(
             RichText::new(
@@ -592,8 +828,13 @@ impl Launcher {
             .color(MUTED),
         );
         ui.add_space(6.0);
-        let can = matches!(self.title, Some(Ok(_))) && self.preparing.is_none() && self.game.is_none();
-        let text = if self.preparing.is_some() { "Preparando…" } else { "Preparar shaders" };
+        let can =
+            matches!(self.title, Some(Ok(_))) && self.preparing.is_none() && self.game.is_none();
+        let text = if self.preparing.is_some() {
+            "Preparando…"
+        } else {
+            "Preparar shaders"
+        };
         if ui.add_enabled(can, secondary_button(text)).clicked() {
             self.prepare();
         }

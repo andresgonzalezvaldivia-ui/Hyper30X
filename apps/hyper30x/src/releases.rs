@@ -10,6 +10,21 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.5.0",
+        date: "2026-11-26",
+        title: "Menos cierres y lanzador más completo",
+        notes: &[
+            "Si el juego se cierra, el informe del cierre se copia al portapapeles (código, GPU, ajustes y registro).",
+            "Tras un cierre de la GPU, un botón lo vuelve a lanzar en el perfil seguro.",
+            "Nuevo perfil Ultra: el rápido y los parches del renderizador de la base.",
+            "Opciones avanzadas: más de 30 FPS, perfil Series S y trazado de rayos.",
+            "Tarjeta «Estado del PC»: memoria, espacio en el disco del sistema y si el juego está preparado.",
+            "Resolución automática de 1920x1080 como mínimo, la menor que prueban los autores de la base.",
+            "Versión con diagnósticos: un cierre de la GPU dice en crashes.log qué comando lo provocó.",
+            "Investigado el cierre 0x887A0005 al empezar la partida en RX 6950 XT: Windows reinicia la GPU (TDR) sin que el emulador tenga trabajo en ella; qué probar en docs/cierre-al-empezar.md.",
+        ],
+    },
+    Release {
         version: "0.4.0",
         date: "2026-11-26",
         title: "Nueva base para AMD y arranque más rápido",

@@ -8,6 +8,7 @@
 //! the user's cache directory (outside the repository).
 
 mod census;
+mod crash;
 mod display;
 mod gui;
 mod inspect;
@@ -18,6 +19,7 @@ mod releases;
 mod replay;
 mod run;
 mod shader;
+mod system;
 mod title;
 mod translate;
 #[cfg(windows)]
@@ -224,6 +226,8 @@ fn main() -> Result<()> {
             display::apply(&config),
         )
     };
+    // SAFETY: as above, still the only thread.
+    unsafe { profile::apply_extras(&config) };
     let own_console = console::open();
     let result = start(&applied, &chosen);
     if let Err(e) = &result {
@@ -355,6 +359,9 @@ fn prepare(exe: &std::path::Path) -> Result<()> {
     let source = if archive.is_file() { archive } else { folder.to_owned() };
     println!("Hyper30X: 1/2 traduciendo todos los shaders de {}", source.display());
     translate::precompile(vec![source], None, None)?;
+    if let Ok(config) = hyper30x_core::Config::load() {
+        let _ = system::mark_prepared(&config.cache_dir);
+    }
     #[cfg(windows)]
     {
         println!("\nHyper30X: 2/2 creando los pipelines que ya usaste (para el driver)");
@@ -576,6 +583,7 @@ mod console {
         let (name, other) = match applied.profile {
             crate::profile::Profile::Fast => ("rapido", "HYPER30X_PERFIL=seguro para el seguro"),
             crate::profile::Profile::Safe => ("seguro", "sin las vias mas nuevas"),
+            crate::profile::Profile::Ultra => ("ultra", "el rapido y los parches del renderizador"),
         };
         println!(
             " Perfil   {name}: {} ajustes de rendimiento ({other})",
@@ -593,6 +601,14 @@ mod console {
         );
         if let Some(other) = &applied.unknown {
             println!(" Aviso    perfil \"{other}\" desconocido; uso el rapido");
+        }
+        if let Some(bytes) = crate::system::memory() {
+            let gb = crate::system::gb(bytes);
+            if crate::profile::low_memory(Some(bytes)) {
+                println!(" Equipo   {gb} GB de RAM: el juego usa 30-46 GB, cierra otros programas");
+            } else {
+                println!(" Equipo   {gb} GB de RAM");
+            }
         }
         println!();
     }

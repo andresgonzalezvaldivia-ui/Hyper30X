@@ -42,6 +42,12 @@ pub struct Config {
     /// `[pantalla].resolucion`: `auto` (the screen's) or one of the title's
     /// output sizes, `1280x720` to `3840x2160`.
     pub resolution: Option<String>,
+    /// `[rendimiento].mas_fps`: the title may go above 30 fps.
+    pub unlocked_fps: Option<bool>,
+    /// `[rendimiento].series_s`: the Series S profile (1080p, faster).
+    pub series_s: Option<bool>,
+    /// `[rendimiento].trazado_rayos`: the title's ray-traced indirect light.
+    pub ray_tracing: Option<bool>,
 }
 
 /// What the launcher saves into the config file.
@@ -53,6 +59,9 @@ pub struct Settings {
     pub invert_y: bool,
     pub fullscreen: bool,
     pub resolution: String,
+    pub unlocked_fps: bool,
+    pub series_s: bool,
+    pub ray_tracing: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -93,6 +102,12 @@ struct FileMouse {
 struct FilePerformance {
     #[serde(rename = "perfil")]
     profile: Option<String>,
+    #[serde(rename = "mas_fps")]
+    unlocked_fps: Option<bool>,
+    #[serde(rename = "series_s")]
+    series_s: Option<bool>,
+    #[serde(rename = "trazado_rayos")]
+    ray_tracing: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -156,6 +171,9 @@ impl Config {
         cfg.mouse_sensitivity = parsed.mouse.sensitivity;
         cfg.invert_y = parsed.mouse.invert_y;
         cfg.fullscreen = parsed.display.fullscreen;
+        cfg.unlocked_fps = parsed.performance.unlocked_fps;
+        cfg.series_s = parsed.performance.series_s;
+        cfg.ray_tracing = parsed.performance.ray_tracing;
         cfg.resolution = parsed.display.resolution;
         Ok(cfg)
     }
@@ -202,6 +220,9 @@ impl Config {
             invert_y: None,
             fullscreen: None,
             resolution: None,
+            unlocked_fps: None,
+            series_s: None,
+            ray_tracing: None,
         })
     }
 
@@ -246,6 +267,9 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     if let Some(profile) = &settings.profile {
         performance.insert("perfil".into(), Value::String(profile.clone()));
     }
+    performance.insert("mas_fps".into(), Value::Boolean(settings.unlocked_fps));
+    performance.insert("series_s".into(), Value::Boolean(settings.series_s));
+    performance.insert("trazado_rayos".into(), Value::Boolean(settings.ray_tracing));
     table.insert("rendimiento".into(), Value::Table(performance));
     let mut mouse = Table::new();
     let sensitivity = (f64::from(settings.mouse_sensitivity) * 100.0).round() / 100.0;
@@ -374,6 +398,14 @@ mod tests {
         let parsed: FileConfig = toml::from_str(text).unwrap();
         assert!(parsed.paths.game_dir.is_some());
         assert_eq!(parsed.performance.profile.as_deref(), Some("rapido"));
+        assert_eq!(
+            (
+                parsed.performance.unlocked_fps,
+                parsed.performance.series_s,
+                parsed.performance.ray_tracing
+            ),
+            (Some(false), Some(false), Some(false))
+        );
     }
 
     #[test]
@@ -388,6 +420,9 @@ mod tests {
             invert_y: true,
             fullscreen: false,
             resolution: "1280x720".into(),
+            unlocked_fps: true,
+            series_s: false,
+            ray_tracing: true,
         };
         save_settings(&path, &settings).unwrap();
         let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -399,6 +434,14 @@ mod tests {
             (Some(1.25), Some(true))
         );
         assert_eq!(parsed.display.fullscreen, Some(false));
+        assert_eq!(
+            (
+                parsed.performance.unlocked_fps,
+                parsed.performance.series_s,
+                parsed.performance.ray_tracing
+            ),
+            (Some(true), Some(false), Some(true))
+        );
         assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
         // A missing file is made, folder and all.
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");

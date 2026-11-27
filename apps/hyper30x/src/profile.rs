@@ -38,19 +38,35 @@ pub const FAST: &[(&str, &str)] = &[
 /// thing to try when something goes wrong.
 pub const SAFE: &[(&str, &str)] = &[("HYPER30X_UNDER_WIDE", "0"), ("HYPER30X_LAND_ECHO", "0")];
 
+/// The ultra profile is the fast one with the base's renderer patches, off
+/// there while they are tested (measured on an RX 7900 XTX: 57-75 ms a frame
+/// to about 45): the constants heap read in place, descriptor tables that
+/// report their slots, constant buffers read in place, the write guards'
+/// shared lock and the heaps' records asked for at submit.
+pub const ULTRA: &[(&str, &str)] = &[
+    ("HYPER30X_PORT_CONSTANTS", "1"),
+    ("HYPER30X_PORT_DESCRIPTORS", "1"),
+    ("HYPER30X_PORT_CBV", "1"),
+    ("HYPER30X_PORT_GUARD", "1"),
+    ("HYPER30X_PORT_JOURNAL", "1"),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
     Fast,
     Safe,
+    Ultra,
 }
 
 impl Profile {
     /// Its switches: the common ones and its own.
     pub fn switches(self) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-        COMMON.iter().chain(match self {
-            Profile::Fast => FAST,
-            Profile::Safe => SAFE,
-        })
+        let (own, more): (&[_], &[_]) = match self {
+            Profile::Fast => (FAST, &[]),
+            Profile::Safe => (SAFE, &[]),
+            Profile::Ultra => (FAST, ULTRA),
+        };
+        COMMON.iter().chain(own).chain(more)
     }
 }
 
@@ -71,6 +87,7 @@ pub fn choose(asked: Option<&str>) -> (Profile, Option<String>) {
     match asked.map(str::trim) {
         None | Some("") | Some("rapido") | Some("rápido") | Some("fast") => (Profile::Fast, None),
         Some("seguro") | Some("safe") => (Profile::Safe, None),
+        Some("ultra") => (Profile::Ultra, None),
         Some(other) => (Profile::Fast, Some(other.to_owned())),
     }
 }
@@ -98,6 +115,40 @@ pub fn apply_with(
         }
     }
     applied
+}
+
+/// The extras of `[rendimiento]` a run takes from the config file, where the
+/// environment does not set them: more than 30 fps and ray tracing. (The
+/// Series S profile is the `--console series-s` the launcher passes.)
+///
+/// # Safety
+///
+/// Changes the process environment: call it while no other thread runs.
+pub unsafe fn apply_extras(config: &hyper30x_core::Config) -> Vec<&'static str> {
+    let mut set = Vec::new();
+    let wanted = [
+        (config.unlocked_fps, "HYPER30X_FRAME_INTERVAL_MS", "16.667"),
+        (config.ray_tracing, "HYPER30X_BVH_BUILDER", "1"),
+    ];
+    for (on, name, value) in wanted {
+        if on == Some(true) && std::env::var_os(name).is_none() {
+            // SAFETY: the caller guarantees no other thread runs.
+            unsafe { std::env::set_var(name, value) };
+            set.push(name);
+        }
+    }
+    set
+}
+
+/// Memory under which a PC is taken for one with less than the 64 GB the
+/// base is played with (a 64 GB PC shows about 63.9).
+pub const LESS_THAN_64_GB: u64 = 60 << 30;
+
+/// Whether `memory` is less than the 64 GB the base is played with: the
+/// process goes from about 10 to 18 GB in seconds at the start of play, 40
+/// to 46 GB later (docs/findings.md).
+pub fn low_memory(memory: Option<u64>) -> bool {
+    memory.is_some_and(|bytes| bytes < LESS_THAN_64_GB)
 }
 
 /// [`apply_with`] on the process environment.
@@ -169,11 +220,27 @@ mod tests {
     }
 
     #[test]
+    fn ultra_is_fast_with_the_renderer_patches() {
+        assert_eq!(choose(Some("ultra")), (Profile::Ultra, None));
+        let all: Vec<_> = Profile::Ultra.switches().map(|(n, _)| *n).collect();
+        assert_eq!(all.len(), COMMON.len() + FAST.len() + ULTRA.len());
+        assert!(all.contains(&"HYPER30X_THIN") && all.contains(&"HYPER30X_PORT_CBV"));
+    }
+
+    #[test]
+    fn less_than_64_gb_is_low_memory() {
+        assert!(low_memory(Some(32 << 30)));
+        assert!(!low_memory(Some(64 << 30)));
+        assert!(!low_memory(None));
+    }
+
+    #[test]
     fn no_switch_is_in_two_lists() {
         let all: Vec<_> = COMMON
             .iter()
             .chain(FAST)
             .chain(SAFE)
+            .chain(ULTRA)
             .map(|(n, _)| *n)
             .collect();
         for (i, n) in all.iter().enumerate() {

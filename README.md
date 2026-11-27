@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-26, versión 0.4.0)
+## Estado (2026-11-26, versión 0.5.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -39,7 +39,9 @@ Problemas conocidos:
 - Windows 10/11 x64.
 - CPU con AVX2 (Intel Haswell / AMD Zen o posterior).
 - GPU Direct3D 12 con shader model 6.6 y mesh shaders (NVIDIA RTX 20 o
-  posterior, AMD RX 6000 o posterior).
+  posterior, AMD RX 6000 o posterior). En una RX 6950 XT el juego se cierra
+  al empezar la partida (0x887A0005) con cualquier ajuste probado: ver
+  [docs/cierre-al-empezar.md](docs/cierre-al-empezar.md).
 - 32 GB de RAM como mínimo (64 GB recomendados). Si `crashes.log` da el error
   1455 de Windows, cierra otros programas o aumenta el archivo de paginación.
 - Rust (la versión fijada en `rust-toolchain.toml`) y las herramientas de
@@ -56,14 +58,22 @@ Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**:
 - **Jugar**:
   - Elige el exe del juego (se recuerda). Solo acepta juegos de Xbox: el exe
     tiene que estar en el `MicrosoftGame.config` de su carpeta.
-  - **Rendimiento**: perfil rápido o seguro, y la GPU que se usará.
+  - **Rendimiento**: perfil rápido, ultra o seguro, y la GPU que se usará. En
+    **Opciones avanzadas**: más de 30 FPS, perfil Series S y trazado de rayos.
   - **Pantalla**: pantalla completa o ventana, y la resolución. La automática
     es la mayor resolución del juego que cabe en tu pantalla.
   - **Preparar el juego**: traduce todos los shaders y crea los pipelines que
     ya usaste, para que la carga no se atasque. Una vez al instalar o
     actualizar Hyper30X o el driver; tarda unos minutos.
+  - **Estado del PC**: la memoria (el juego usa 30-46 GB), el espacio libre en
+    el disco del sistema (el driver de la GPU guarda ahí sus shaders) y si el
+    juego está preparado con esta versión.
   - **JUGAR**: el juego arranca en su propia consola **Hyper30X** con todo el
     registro. Al terminar, la consola espera a que pulses Enter.
+  - **Si el juego se cierra**: el informe (código, qué significa, GPU, memoria,
+    ajustes y la última entrada de `crashes.log`) se copia al portapapeles;
+    **Copiar informe** lo vuelve a copiar y, tras un cierre de la GPU,
+    **Reintentar en modo seguro** lo lanza con el perfil seguro.
 - **Teclas**: todas las teclas, con las de GTA V en PC por defecto. Haz clic en
   una y pulsa la nueva; para un botón del ratón, haz clic con él sobre la
   tecla. Clic derecho la devuelve a la de GTA V. También la sensibilidad y la
@@ -133,6 +143,10 @@ lanzador (**Teclas**) o en `[teclas]` del archivo de ajustes:
   y otros doce, ver [profile.rs](apps/hyper30x/src/profile.rs)) y sus vías más
   nuevas: `HYPER30X_THIN=1` (las llamadas de listas se apuntan y las ejecutan
   hilos nuestros), `HYPER30X_JOIN_PARTS=8` y `HYPER30X_UPLOAD_AHEAD=1`.
+- **Perfil ultra**: el rápido y los parches del renderizador de la base
+  (`HYPER30X_PORT_CONSTANTS`, `_DESCRIPTORS`, `_CBV`, `_GUARD` y `_JOURNAL`),
+  que en su equipo bajan la calle de 57-75 ms por frame a unos 45. Están en
+  pruebas: si ves fallos, vuelve al rápido.
 - **Perfil seguro**: sin esas tres, y con `HYPER30X_UNDER_WIDE=0` y
   `HYPER30X_LAND_ECHO=0`. Es lo primero que probar si algo va mal. Elígelo en
   el lanzador, con `HYPER30X_PERFIL=seguro` o con `perfil = "seguro"` en
@@ -172,10 +186,14 @@ Hyper30X translate [rutas...] [--validate] [--pipelines] [--list] [--jobs N]
 
 ## Depuración
 
-Una versión release no lleva ayudas de depuración. Para incluirlas:
+La versión release lleva los diagnósticos (la característica `diagnostics`,
+por defecto desde la 0.5.0): con ellos un cierre de la GPU deja en
+`crashes.log` la lista y el comando en que se paró y la dirección que falló
+(`HYPER30X_D3D12_DRED=light`, lo pone el perfil). Sin ellos:
 
 ```powershell
-cargo build --profile diag -p hyper30x --features diagnostics   # target\diag\Hyper30X.exe
+cargo build --release -p hyper30x --no-default-features
+cargo build --profile diag -p hyper30x   # target\diag\Hyper30X.exe, con más símbolos
 ```
 
 | Variable | Efecto |

@@ -5,7 +5,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["tests/fixtures"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -74,8 +74,8 @@ debug = "line-tables-only"
 lto = "thin"
 codegen-units = 1
 
-# The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p hyper30x --features diagnostics`),
+# The development build: release code generation with the `diagnostics`
+# feature (on by default since 0.5.0: `cargo build --profile diag -p hyper30x`),
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"

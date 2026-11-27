@@ -26,8 +26,16 @@ test_titles = []
 # "rapido" (default): the settings the base is played with and its newest
 # ways (HYPER30X_THIN, HYPER30X_JOIN_PARTS=8, HYPER30X_UPLOAD_AHEAD).
 # "seguro": without those, and HYPER30X_UNDER_WIDE / HYPER30X_LAND_ECHO off.
+# "ultra": "rapido" and the base's renderer patches (HYPER30X_PORT_*), being
+# tested there.
 # env: HYPER30X_PERFIL
 perfil = "rapido"
+# More than 30 fps (menus and videos at 60).   env: HYPER30X_FRAME_INTERVAL_MS=16.667
+mas_fps = false
+# The Series S profile (1080p output, less memory).   `run --console series-s`
+series_s = false
+# The title's ray-traced indirect light (a third slower).   env: HYPER30X_BVH_BUILDER=1
+trazado_rayos = false
 
 [pantalla]
 # The title over the whole screen (F11 or Alt+Enter in the game switches).
