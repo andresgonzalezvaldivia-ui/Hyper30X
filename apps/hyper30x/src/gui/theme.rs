@@ -234,6 +234,21 @@ pub fn check(ui: &mut egui::Ui, first: bool, good: bool, title: &str, detail: &s
     ui.add_space(9.0);
 }
 
+/// A row with a tip, its dot in the accent: something to know, not wrong.
+pub fn tip(ui: &mut egui::Ui, title: &str, detail: &str) {
+    divider(ui);
+    ui.add_space(9.0);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
+        ui.painter().circle_filled(rect.center(), 4.0, ACCENT);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(title).font(regular(14.5)).color(TEXT));
+            ui.label(RichText::new(detail).font(regular(12.5)).color(MUTED));
+        });
+    });
+    ui.add_space(9.0);
+}
+
 /// An on/off switch.
 pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let (rect, mut response) = ui.allocate_exact_size(vec2(38.0, 20.0), Sense::click());

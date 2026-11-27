@@ -22,6 +22,97 @@ pub fn memory() -> Option<u64> {
     None
 }
 
+/// The kind of memory fitted, as SMBIOS names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoryKind {
+    Ddr4,
+    Ddr5,
+    Other,
+}
+
+/// The memory's speed as the firmware set it, in MT/s (the slowest of the
+/// modules fitted), and its kind: SMBIOS memory devices (type 17).
+#[cfg(windows)]
+pub fn memory_speed() -> Option<(u32, MemoryKind)> {
+    use windows_sys::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
+    // SAFETY: a size query, then the call into a buffer of that size.
+    let size = unsafe { GetSystemFirmwareTable(RSMB, 0, std::ptr::null_mut(), 0) };
+    if size == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u8; size as usize];
+    // SAFETY: as above.
+    let got = unsafe { GetSystemFirmwareTable(RSMB, 0, buffer.as_mut_ptr(), size) };
+    if got == 0 || got > size {
+        return None;
+    }
+    // The raw data: four bytes of versions, the table's length, the table.
+    smbios_memory_speed(buffer.get(8..got as usize)?)
+}
+
+#[cfg(not(windows))]
+pub fn memory_speed() -> Option<(u32, MemoryKind)> {
+    None
+}
+
+/// [`memory_speed`] from an SMBIOS table: of its memory devices with a
+/// module fitted, the lowest configured speed (the rated one where the
+/// firmware gives none) and the kind of the first.
+pub fn smbios_memory_speed(table: &[u8]) -> Option<(u32, MemoryKind)> {
+    let word = |s: &[u8], at: usize| {
+        s.get(at..at + 2)
+            .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let mut at = 0;
+    let mut found: Option<(u32, MemoryKind)> = None;
+    while at + 4 <= table.len() {
+        let kind = table[at];
+        let len = usize::from(table[at + 1]);
+        if len < 4 || at + len > table.len() {
+            break;
+        }
+        let formatted = &table[at..at + len];
+        if kind == 17 && len >= 0x17 {
+            let fitted = word(formatted, 0x0C).is_some_and(|size| size != 0 && size != 0xFFFF);
+            let rated = word(formatted, 0x15).unwrap_or(0);
+            let configured = word(formatted, 0x20).filter(|&c| c != 0 && c != 0xFFFF);
+            let speed = configured.unwrap_or(rated);
+            let memory = match formatted.get(0x12) {
+                Some(0x1A) => MemoryKind::Ddr4,
+                Some(0x22) => MemoryKind::Ddr5,
+                _ => MemoryKind::Other,
+            };
+            if fitted && speed > 0 {
+                found = Some(match found {
+                    Some((lowest, first)) => (lowest.min(speed), first),
+                    None => (speed, memory),
+                });
+            }
+        }
+        if kind == 127 {
+            break;
+        }
+        // The strings after the formatted part end with two zero bytes.
+        let mut end = at + len;
+        while end + 1 < table.len() && !(table[end] == 0 && table[end + 1] == 0) {
+            end += 1;
+        }
+        at = end + 2;
+    }
+    found
+}
+
+/// Whether memory of `kind` at `speed` MT/s runs at its kind's base speed,
+/// what it does with its fast profile (DOCP, XMP, EXPO) off in the BIOS:
+/// DDR4 at 2400 or less, DDR5 at 4800 or less.
+pub fn memory_at_base_speed(speed: u32, kind: MemoryKind) -> bool {
+    match kind {
+        MemoryKind::Ddr4 => speed <= 2400,
+        MemoryKind::Ddr5 => speed <= 4800,
+        MemoryKind::Other => false,
+    }
+}
+
 /// Free bytes on the drive that holds `path`.
 #[cfg(windows)]
 pub fn free_space(path: &Path) -> Option<u64> {
@@ -168,6 +259,45 @@ mod tests {
         assert!(prepared(dir.path()));
         std::fs::write(prepared_marker(dir.path()), "0.0.0 1\n").unwrap();
         assert!(!prepared(dir.path()), "another build's marker");
+    }
+
+    /// A type 17 record (memory device) of SMBIOS 3: size, kind, rated and
+    /// configured speeds, then its strings' end.
+    fn device(size: u16, kind: u8, rated: u16, configured: u16) -> Vec<u8> {
+        let mut record = vec![0u8; 0x28];
+        record[0] = 17;
+        record[1] = 0x28;
+        record[0x0C..0x0E].copy_from_slice(&size.to_le_bytes());
+        record[0x12] = kind;
+        record[0x15..0x17].copy_from_slice(&rated.to_le_bytes());
+        record[0x20..0x22].copy_from_slice(&configured.to_le_bytes());
+        record.extend_from_slice(b"F4-4000C18-16GTZN\0\0");
+        record
+    }
+
+    #[test]
+    fn the_memory_speed_is_read_from_the_firmware_tables() {
+        // Two DDR4 modules at 2133 and two empty slots, then the end record.
+        let mut table = Vec::new();
+        for (size, configured) in [(16384, 2133), (0, 0), (16384, 2133), (0, 0)] {
+            table.extend(device(size, 0x1A, 2133, configured));
+        }
+        table.extend_from_slice(&[127, 4, 0, 0, 0, 0]);
+        assert_eq!(smbios_memory_speed(&table), Some((2133, MemoryKind::Ddr4)));
+        assert!(memory_at_base_speed(2133, MemoryKind::Ddr4));
+        // With DOCP on: 3600.
+        let fast: Vec<u8> = device(16384, 0x1A, 2133, 3600)
+            .into_iter()
+            .chain([127, 4, 0, 0, 0, 0])
+            .collect();
+        assert_eq!(smbios_memory_speed(&fast), Some((3600, MemoryKind::Ddr4)));
+        assert!(!memory_at_base_speed(3600, MemoryKind::Ddr4));
+        // DDR5 at its base, and EXPO on.
+        assert!(memory_at_base_speed(4800, MemoryKind::Ddr5));
+        assert!(!memory_at_base_speed(6000, MemoryKind::Ddr5));
+        // Nothing fitted, or a table cut short: nothing known.
+        assert_eq!(smbios_memory_speed(&device(0, 0x1A, 2133, 0)), None);
+        assert_eq!(smbios_memory_speed(&[17, 0x28, 0]), None);
     }
 
     #[test]

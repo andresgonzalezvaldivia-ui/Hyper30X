@@ -19,9 +19,39 @@ En los frames de 4.000 draws o más: rápido 8,6 FPS de media, con los hilos
 en un chiplet 9,3, Ultra 10,5 (un 22 % más que el rápido). Ultra jugó seis
 minutos sin cerrarse.
 
-`HYPER30X_ONE_COMPLEX=2` (todo el proceso en un chiplet, también los hilos
-del juego) no tiene medida: la ventana de la prueba se cerró a mano antes de
-la partida.
+Con la 0.7.0 (Ultra y los hilos en un chiplet por defecto), en un tramo de la
+partida más pesado (mediana de 4.000-6.000 draws):
+
+| Prueba | Mediana por frame | El 10 % más lento | FPS de media | Preparar en la CPU | Frames de más de 250 ms |
+|---|---|---|---|---|---|
+| 0.7.0 tal cual | 85 ms | 149 ms | 10,8 | 65 ms | 7 % |
+| Todo el proceso en un chiplet (`HYPER30X_ONE_COMPLEX=2`) | 86 ms | 200 ms | 12,5 | 66 ms | 8 % |
+| **Buffers de 64 KB y más en la GPU** (`HYPER30X_CARD_BUFFERS_MIN_KB=64`) | **74 ms** | 173 ms | **12,7** | **50 ms** | **2 %** |
+
+Los buffers pequeños en la GPU van por defecto desde la 0.8.0: lo que
+escriben los shaders en ellos lo busca la GPU, y la CPU se ahorra las
+instantáneas y las comparaciones (15 ms por frame). El proceso entero en un
+chiplet no gana sobre los hilos del emulador en él: se queda en el 1.
+
+En los frames más pesados (4.000 draws o más), desde la 0.6.0 (rápido, 8,6
+FPS) a la 0.8.0 (Ultra, hilos en un chiplet y buffers en la GPU, 12,2 FPS):
+un 42 % más.
+
+## Para pasar de 30 FPS
+
+El emulador no llega solo: cada frame le cuesta a la CPU unos 50-75 ms y 30
+FPS son 33. Lo que queda está en el PC:
+
+- **AMD Fluid Motion Frames** (AMD Software → Juegos → Gráficos): el driver
+  genera un frame entre cada dos y duplica los FPS que se ven (12 → ~24). Los
+  del juego no cambian, y con pocos se nota más retraso.
+- **El perfil de la RAM** (DOCP, XMP o EXPO en la BIOS): con la RAM a 2133
+  MHz cada copia de memoria y cada paso entre chiplets va más despacio; una
+  DDR4 a 3600 MHz da casi el doble de ancho y lleva el enlace entre chiplets
+  de 1067 a 1800 MHz.
+- **Memoria libre**: en partida en Series X quedan 1-2 GB libres y Windows
+  pagina; cerrar el navegador, los lanzadores y el fondo animado quita
+  tirones.
 
 ## Series S y trazado de rayos
 

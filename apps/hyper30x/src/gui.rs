@@ -135,6 +135,8 @@ struct Launcher {
     gpu: Option<hyper30x_gpu::adapter::Gpu>,
     /// The PC's memory and the system drive's free space, looked at once.
     memory: Option<u64>,
+    /// The memory's speed as the firmware set it, and its kind.
+    memory_speed: Option<(u32, crate::system::MemoryKind)>,
     system_free: Option<u64>,
     /// Whether this build prepared the title (`prepare`).
     prepared: bool,
@@ -208,6 +210,7 @@ impl Launcher {
             motion_blur: config.motion_blur.unwrap_or(false),
             gpu: hyper30x_gpu::adapter::preferred_gpu(),
             memory: crate::system::memory(),
+            memory_speed: crate::system::memory_speed(),
             system_free: crate::system::free_space(&crate::system::system_drive()),
             prepared: crate::system::prepared(&config.cache_dir),
             listening: None,
@@ -1094,6 +1097,37 @@ impl Launcher {
                 theme::check(ui, true, enough, &format!("Memoria: {gb} GB"), detail);
             }
             None => theme::check(ui, true, false, "Memoria: no pude leerla", ""),
+        }
+        if let Some((speed, kind)) = self.memory_speed {
+            let base = crate::system::memory_at_base_speed(speed, kind);
+            let name = match kind {
+                crate::system::MemoryKind::Ddr4 => "DDR4",
+                crate::system::MemoryKind::Ddr5 => "DDR5",
+                crate::system::MemoryKind::Other => "RAM",
+            };
+            theme::check(
+                ui,
+                false,
+                !base,
+                &format!("Memoria {name} a {speed} MHz"),
+                if base {
+                    "Es la velocidad base de la memoria. Si la tuya es más rápida (lo dice su \
+                     nombre o su caja, p. ej. 3600), activa su perfil DOCP, XMP o EXPO en la \
+                     BIOS: el emulador va limitado por la memoria, y en los Ryzen el enlace \
+                     entre chiplets va a su velocidad."
+                } else {
+                    ""
+                },
+            );
+        }
+        if self.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
+            theme::tip(
+                ui,
+                "AMD Fluid Motion Frames",
+                "En AMD Software → Juegos → Gráficos. El driver genera un frame entre cada dos y \
+                 duplica los FPS que ves; los del juego no cambian, y con pocos se nota más \
+                 retraso y algún borrón al moverse. Funciona con el juego a pantalla completa.",
+            );
         }
         if let Some(bytes) = self.system_free {
             let gb = crate::system::gb(bytes);

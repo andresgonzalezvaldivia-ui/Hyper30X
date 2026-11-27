@@ -29,6 +29,14 @@ pub const COMMON: &[(&str, &str)] = &[
     // tenth of the frames went from 175 to 144 ms and the frames over 100 ms
     // from 41 % to 30 %. Nothing on other processors.
     ("HYPER30X_ONE_COMPLEX", "1"),
+    // The copies of title buffers of 64 KiB and more in the card's memory,
+    // not only those of 4 MiB and more (16 GB cards; the base's list of what
+    // is next, not measured there): what shaders wrote in them is found on
+    // the card, not by snapshots and compares on the CPU. On a 5950X with an
+    // RX 6950 XT, Series X at 1080p, ultra: the CPU's preparing from 65 to
+    // 50 ms a frame, 10.8 fps to 12.7 on average, frames over 250 ms from
+    // 7 % to 2 %. Their bytes keep the card copies' cap of the card's size.
+    ("HYPER30X_CARD_BUFFERS_MIN_KB", "64"),
 ];
 
 /// The fast profile adds the newest ways: list calls written down and

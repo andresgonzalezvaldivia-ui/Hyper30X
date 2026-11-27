@@ -10,6 +10,17 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.8.0",
+        date: "2026-11-27",
+        title: "Un 18 % más de FPS: los buffers pequeños en la GPU",
+        notes: &[
+            "Las copias de los buffers del juego de 64 KB y más van a la memoria de la GPU, no solo las de 4 MB y más: lo que escriben sus shaders lo busca la GPU y no la CPU. Medido (Ryzen 9 5950X, RX 6950 XT, Series X a 1080p, Ultra): la CPU prepara cada frame en 50 ms en vez de 65, de 10,8 a 12,7 FPS de media y de un 7 % a un 2 % de tirones de más de 250 ms.",
+            "Desde la 0.6.0, en las escenas más pesadas: de 8,6 a 12,2 FPS (un 42 % más).",
+            "Estado del PC dice a qué velocidad va la RAM y, si va a la base de su tipo (DDR4 a 2133-2400, DDR5 a 4800), que se active su perfil DOCP, XMP o EXPO en la BIOS: el emulador va limitado por la memoria.",
+            "Con una Radeon, Estado del PC recuerda AMD Fluid Motion Frames (en AMD Software): el driver genera un frame entre cada dos y duplica los FPS que se ven.",
+        ],
+    },
+    Release {
         version: "0.7.0",
         date: "2026-11-27",
         title: "Más FPS: Ultra, Series X y Ryzen de dos chiplets",
