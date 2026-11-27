@@ -302,6 +302,63 @@ impl Launcher {
         }
     }
 
+    /// What runs best on this PC: the fast profile, the size for its screen,
+    /// the Series S profile with less than 64 GB of RAM (less memory, and
+    /// less to copy each frame) and no ray tracing (a third slower). The
+    /// frame rate stays as chosen.
+    fn recommended(&self) -> (Profile, &'static str, bool, bool) {
+        (
+            Profile::Fast,
+            "auto",
+            profile::low_memory(self.memory),
+            false,
+        )
+    }
+
+    fn is_recommended(&self) -> bool {
+        let (profile, resolution, series_s, ray_tracing) = self.recommended();
+        self.profile == profile
+            && self.resolution == resolution
+            && self.series_s == series_s
+            && self.ray_tracing == ray_tracing
+    }
+
+    /// Takes the recommended settings and saves them.
+    fn apply_recommended(&mut self) {
+        let (profile, resolution, series_s, ray_tracing) = self.recommended();
+        self.profile = profile;
+        self.resolution = resolution.to_owned();
+        self.series_s = series_s;
+        self.ray_tracing = ray_tracing;
+        if self.save() {
+            self.tell("Ajustes recomendados para este PC guardados.", false);
+        }
+    }
+
+    /// The size the game will draw at, as its process will choose it: `auto`
+    /// on this screen, the Series S profile held to 1920x1080; and whether
+    /// it was held.
+    fn effective_output(&self) -> (Option<(u32, u32)>, bool) {
+        let asked = crate::display::output_for(Some(&self.resolution), crate::display::screen());
+        crate::display::for_console(asked, self.series_s)
+    }
+
+    /// [`Self::effective_output`] in words.
+    fn effective_resolution(&self) -> String {
+        match self.effective_output() {
+            (Some((w, h)), true) => format!("{w}x{h} (Series S)"),
+            (Some((w, h)), false) => format!("{w}x{h}"),
+            (None, _) => "la del juego".to_owned(),
+        }
+    }
+
+    /// Whether the size the game will draw at is far larger than the
+    /// screen: much more to draw and copy each frame, nothing more to see.
+    fn oversized(&self) -> bool {
+        let (output, _) = self.effective_output();
+        output.is_some_and(|(w, h)| oversized(&format!("{w}x{h}"), crate::display::screen()))
+    }
+
     /// The game's name, or that there is none yet.
     fn game_name(&self) -> String {
         match (&self.title, &self.exe) {
@@ -313,12 +370,11 @@ impl Launcher {
 
     /// The settings the game will start with, in one line.
     fn summary(&self) -> String {
-        let mut parts = vec![format!("Perfil {}", profile_label(self.profile).to_lowercase())];
-        parts.push(if self.resolution == "auto" {
-            "resolución automática".to_owned()
-        } else {
-            self.resolution.clone()
-        });
+        let mut parts = vec![format!(
+            "Perfil {}",
+            profile_label(self.profile).to_lowercase()
+        )];
+        parts.push(self.effective_resolution());
         if self.series_s {
             parts.push("Series S".to_owned());
         }
@@ -482,8 +538,8 @@ impl Launcher {
         }
         self.elsewhere_checked = Some(Instant::now());
         let ours = self.preparing.as_ref().map(Child::id);
-        let now = crate::system::preparing_elsewhere(&self.cache_dir)
-            .filter(|pid| Some(*pid) != ours);
+        let now =
+            crate::system::preparing_elsewhere(&self.cache_dir).filter(|pid| Some(*pid) != ours);
         if self.elsewhere.is_some() && now.is_none() {
             self.prepared = crate::system::prepared(&self.cache_dir);
         }
@@ -604,7 +660,7 @@ impl Launcher {
             .frame(
                 egui::Frame::new()
                     .fill(RAIL)
-                    .stroke(Stroke::new(1.0_f32,BORDER))
+                    .stroke(Stroke::new(1.0_f32, BORDER))
                     .inner_margin(egui::Margin {
                         left: 14,
                         right: 14,
@@ -619,7 +675,7 @@ impl Launcher {
                 .frame(
                     egui::Frame::new()
                         .fill(RAIL)
-                        .stroke(Stroke::new(1.0_f32,BORDER))
+                        .stroke(Stroke::new(1.0_f32, BORDER))
                         .inner_margin(egui::Margin::symmetric(28, 0)),
                 )
                 .show(ctx, |ui| self.play_bar(ui));
@@ -718,9 +774,36 @@ impl Launcher {
     fn play(&mut self, ui: &mut egui::Ui) {
         self.game_card(ui);
         theme::section(ui, "Rendimiento", |ui| {
+            let recommended = self.is_recommended();
             theme::row(
                 ui,
                 true,
+                "Ajustes recomendados para este PC",
+                Some(if recommended {
+                    "En uso: perfil rápido, la resolución de tu pantalla, Series S con menos de \
+                     64 GB de RAM y sin trazado de rayos."
+                } else {
+                    "Perfil rápido, la resolución de tu pantalla, Series S con menos de 64 GB \
+                     de RAM y sin trazado de rayos: lo que mejor va aquí."
+                }),
+                |ui| {
+                    if recommended {
+                        ui.label(
+                            RichText::new("En uso")
+                                .font(theme::semibold(13.5))
+                                .color(OK),
+                        );
+                    } else if ui
+                        .add(theme::primary("Aplicar", vec2(96.0, 30.0)))
+                        .clicked()
+                    {
+                        self.apply_recommended();
+                    }
+                },
+            );
+            theme::row(
+                ui,
+                false,
                 "Perfil",
                 Some(profile_detail(self.profile)),
                 |ui| {
@@ -779,7 +862,7 @@ impl Launcher {
     fn game_card(&mut self, ui: &mut egui::Ui) {
         egui::Frame::new()
             .fill(PANEL)
-            .stroke(Stroke::new(1.0_f32,BORDER))
+            .stroke(Stroke::new(1.0_f32, BORDER))
             .corner_radius(6)
             .inner_margin(egui::Margin::symmetric(20, 16))
             .show(ui, |ui| {
@@ -818,9 +901,7 @@ impl Launcher {
                             }
                             (Some(_), Some(Err(why))) => {
                                 ui.label(
-                                    RichText::new(why)
-                                        .font(theme::regular(13.0))
-                                        .color(WARNING),
+                                    RichText::new(why).font(theme::regular(13.0)).color(WARNING),
                                 );
                             }
                             (Some(exe), None) => {
@@ -869,10 +950,20 @@ impl Launcher {
         let screen = crate::display::screen();
         let auto = crate::display::output_for(Some("auto"), screen)
             .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
-        let detail = format!(
-            "Tu pantalla: {}. El juego dibuja a 2/3 de la elegida: menos resolución, más FPS.",
-            screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"))
-        );
+        let screen_text = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
+        let detail = if self.effective_output().1 {
+            "Con el perfil Series S el juego usa 1920x1080: con más no arranca.".to_owned()
+        } else if self.oversized() {
+            format!(
+                "Mucho más grande que tu pantalla ({screen_text}): cuesta mucho más cada \
+                 frame y no se ve mejor. La automática va más rápida."
+            )
+        } else {
+            format!(
+                "Tu pantalla: {screen_text}. El juego dibuja a 2/3 de la elegida: menos \
+                 resolución, más FPS."
+            )
+        };
         theme::row(ui, false, "Resolución", Some(&detail), |ui| {
             egui::ComboBox::from_id_salt("resolucion")
                 .selected_text(resolution_label(&self.resolution, &auto))
@@ -900,8 +991,7 @@ impl Launcher {
             "Sin preparar: la primera partida dará tirones mientras se crean. Una vez al \
              instalar o actualizar Hyper30X o el driver de la GPU."
         };
-        let can =
-            matches!(self.title, Some(Ok(_))) && !self.preparing_any() && self.game.is_none();
+        let can = matches!(self.title, Some(Ok(_))) && !self.preparing_any() && self.game.is_none();
         theme::row(ui, true, "Shaders y pipelines", Some(detail), |ui| {
             let text = if self.preparing_any() {
                 "Preparando…"
@@ -1120,10 +1210,7 @@ impl Launcher {
             {
                 self.save();
             }
-            if ui
-                .add(theme::secondary("Volver a las de GTA V"))
-                .clicked()
-            {
+            if ui.add(theme::secondary("Volver a las de GTA V")).clicked() {
                 self.bindings = Bindings::default();
                 self.tell("Teclas de GTA V restauradas (falta guardar).", false);
             }
@@ -1153,7 +1240,10 @@ impl Launcher {
         let button = egui::Button::new(text)
             .min_size(vec2(180.0, 28.0))
             .fill(if listening { ACCENT } else { RAISED })
-            .stroke(Stroke::new(1.0_f32,if listening { ACCENT } else { BORDER }))
+            .stroke(Stroke::new(
+                1.0_f32,
+                if listening { ACCENT } else { BORDER },
+            ))
             .corner_radius(4);
         let response = ui.add(button).on_hover_text(format!(
             "De GTA V: {}. Clic: cambiar · clic derecho: la de GTA V",
@@ -1187,7 +1277,7 @@ impl Launcher {
             ui.add_space(14.0);
             egui::Frame::new()
                 .fill(PANEL)
-                .stroke(Stroke::new(1.0_f32,BORDER))
+                .stroke(Stroke::new(1.0_f32, BORDER))
                 .corner_radius(6)
                 .inner_margin(egui::Margin::symmetric(20, 14))
                 .show(ui, |ui| {
@@ -1205,7 +1295,7 @@ impl Launcher {
                         );
                         if i == 0 {
                             egui::Frame::new()
-                                .stroke(Stroke::new(1.0_f32,OK))
+                                .stroke(Stroke::new(1.0_f32, OK))
                                 .corner_radius(9)
                                 .inner_margin(egui::Margin::symmetric(8, 1))
                                 .show(ui, |ui| {
@@ -1232,9 +1322,7 @@ impl Launcher {
                             ui.painter().circle_filled(dot.center(), 2.0, MUTED);
                             ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new(*note)
-                                        .font(theme::regular(13.5))
-                                        .color(TEXT),
+                                    RichText::new(*note).font(theme::regular(13.5)).color(TEXT),
                                 );
                             });
                         });
@@ -1244,7 +1332,11 @@ impl Launcher {
     }
 
     fn settings(&mut self, ui: &mut egui::Ui) {
-        theme::header(ui, "Ajustes", "Cómo se abre Hyper30X y dónde guarda lo que necesita.");
+        theme::header(
+            ui,
+            "Ajustes",
+            "Cómo se abre Hyper30X y dónde guarda lo que necesita.",
+        );
         let mut open_big = false;
         theme::section(ui, "Lanzador", |ui| {
             let mut start_big = self.start_big;
@@ -1352,6 +1444,18 @@ fn profile_detail(profile: Profile) -> &'static str {
         Profile::Fast => "Las mejoras de velocidad medidas. El recomendado.",
         Profile::Ultra => "El rápido y los parches del renderizador: más FPS, en pruebas.",
         Profile::Safe => "Sin las vías más nuevas: si ves fallos gráficos o cuelgues.",
+    }
+}
+
+/// Whether `resolution` (`WxH`, or `auto`) is more than half again as wide
+/// as `screen`.
+fn oversized(resolution: &str, screen: Option<(u32, u32)>) -> bool {
+    let width = resolution
+        .split_once('x')
+        .and_then(|(w, _)| w.parse::<u32>().ok());
+    match (width, screen) {
+        (Some(width), Some((screen, _))) => width * 2 > screen * 3,
+        _ => false,
     }
 }
 
@@ -1518,10 +1622,23 @@ mod tests {
 
     #[test]
     fn every_resolution_has_a_label_and_auto_names_its_size() {
-        assert_eq!(resolution_label("auto", "1920x1080"), "Automática (1920x1080)");
+        assert_eq!(
+            resolution_label("auto", "1920x1080"),
+            "Automática (1920x1080)"
+        );
         for value in RESOLUTIONS {
             assert!(!resolution_label(value, "x").is_empty());
         }
+    }
+
+    #[test]
+    fn a_size_far_above_the_screen_is_oversized() {
+        assert!(oversized("3840x2160", Some((1280, 960))));
+        assert!(oversized("2560x1440", Some((1280, 960))));
+        assert!(!oversized("1920x1080", Some((1280, 960))));
+        assert!(!oversized("3840x2160", Some((3840, 2160))));
+        assert!(!oversized("auto", Some((1280, 960))));
+        assert!(!oversized("3840x2160", None));
     }
 
     #[test]

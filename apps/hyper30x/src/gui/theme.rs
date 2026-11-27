@@ -75,7 +75,9 @@ fn fonts(ctx: &egui::Context) {
         }
         fonts.families.insert(FontFamily::Name(name.into()), family);
     }
-    fonts.families.insert(FontFamily::Proportional, proportional);
+    fonts
+        .families
+        .insert(FontFamily::Proportional, proportional);
     ctx.set_fonts(fonts);
 }
 
@@ -86,7 +88,7 @@ pub fn apply(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = PANEL;
-    v.window_stroke = Stroke::new(1.0_f32,BORDER);
+    v.window_stroke = Stroke::new(1.0_f32, BORDER);
     v.window_corner_radius = CornerRadius::same(6);
     v.menu_corner_radius = CornerRadius::same(6);
     v.extreme_bg_color = Color32::from_rgb(0x0F, 0x10, 0x13);
@@ -94,25 +96,25 @@ pub fn apply(ctx: &egui::Context) {
     v.code_bg_color = RAISED;
     v.hyperlink_color = ACCENT;
     v.selection.bg_fill = Color32::from_rgb(0x24, 0x47, 0x80);
-    v.selection.stroke = Stroke::new(1.0_f32,TEXT);
+    v.selection.stroke = Stroke::new(1.0_f32, TEXT);
     let pressed = Color32::from_rgb(0x33, 0x37, 0x40);
     let widgets = &mut v.widgets;
     widgets.noninteractive.bg_fill = PANEL;
     widgets.noninteractive.weak_bg_fill = PANEL;
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32,BORDER);
-    widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32,TEXT);
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     widgets.inactive.bg_fill = RAISED;
     widgets.inactive.weak_bg_fill = RAISED;
-    widgets.inactive.bg_stroke = Stroke::new(1.0_f32,BORDER);
-    widgets.inactive.fg_stroke = Stroke::new(1.0_f32,TEXT);
+    widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     widgets.hovered.bg_fill = HOVER;
     widgets.hovered.weak_bg_fill = HOVER;
-    widgets.hovered.bg_stroke = Stroke::new(1.0_f32,Color32::from_rgb(0x41, 0x45, 0x4F));
-    widgets.hovered.fg_stroke = Stroke::new(1.0_f32,TEXT);
+    widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0x41, 0x45, 0x4F));
+    widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     widgets.active.bg_fill = pressed;
     widgets.active.weak_bg_fill = pressed;
-    widgets.active.bg_stroke = Stroke::new(1.0_f32,ACCENT);
-    widgets.active.fg_stroke = Stroke::new(1.0_f32,TEXT);
+    widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
     widgets.open = widgets.hovered.clone();
     for widget in [
         &mut widgets.noninteractive,
@@ -163,7 +165,7 @@ pub fn section(ui: &mut egui::Ui, name: &str, body: impl FnOnce(&mut egui::Ui)) 
     ui.add_space(6.0);
     egui::Frame::new()
         .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32,BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(6)
         .inner_margin(egui::Margin::symmetric(16, 2))
         .show(ui, |ui| {
@@ -179,7 +181,7 @@ fn divider(ui: &mut egui::Ui) {
     let y = ui.cursor().min.y;
     ui.painter().line_segment(
         [Pos2::new(left, y), Pos2::new(right, y)],
-        Stroke::new(1.0_f32,BORDER),
+        Stroke::new(1.0_f32, BORDER),
     );
     ui.add_space(1.0);
 }
@@ -250,10 +252,16 @@ pub fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let stroke = if *on {
         Stroke::NONE
     } else {
-        Stroke::new(1.0_f32,Color32::from_rgb(0x45, 0x49, 0x53))
+        Stroke::new(1.0_f32, Color32::from_rgb(0x45, 0x49, 0x53))
     };
     let painter = ui.painter();
-    painter.rect(rect, CornerRadius::same(10), fill, stroke, StrokeKind::Inside);
+    painter.rect(
+        rect,
+        CornerRadius::same(10),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
     let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
     painter.circle_filled(
         Pos2::new(x, rect.center().y),
@@ -290,7 +298,7 @@ pub fn segmented<T: PartialEq + Copy>(
                 .color(if chosen { Color32::WHITE } else { MUTED });
             let button = egui::Button::new(text)
                 .fill(if chosen { ACCENT } else { RAISED })
-                .stroke(Stroke::new(1.0_f32,if chosen { ACCENT } else { BORDER }))
+                .stroke(Stroke::new(1.0_f32, if chosen { ACCENT } else { BORDER }))
                 .corner_radius(CornerRadius {
                     nw: left,
                     sw: left,
@@ -309,18 +317,22 @@ pub fn segmented<T: PartialEq + Copy>(
 
 /// The button of the page's main action.
 pub fn primary(text: &str, size: Vec2) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text).font(semibold(15.0)).color(Color32::WHITE))
-        .fill(ACCENT)
-        .stroke(Stroke::NONE)
-        .corner_radius(5)
-        .min_size(size)
+    egui::Button::new(
+        RichText::new(text)
+            .font(semibold(15.0))
+            .color(Color32::WHITE),
+    )
+    .fill(ACCENT)
+    .stroke(Stroke::NONE)
+    .corner_radius(5)
+    .min_size(size)
 }
 
 /// Any other button.
 pub fn secondary(text: &str) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).font(regular(14.0)).color(TEXT))
         .fill(RAISED)
-        .stroke(Stroke::new(1.0_f32,BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(5)
         .min_size(vec2(0.0, 30.0))
 }
@@ -337,8 +349,7 @@ pub fn status(ui: &mut egui::Ui, color: Color32, text: &str) {
 /// An entry of the navigation at the left: a bar of the accent marks the
 /// page shown.
 pub fn nav_item(ui: &mut egui::Ui, selected: bool, text: &str) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     let painter = ui.painter();
     if selected || response.hovered() {
         let fill = if selected {

@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-27, versión 0.6.0)
+## Estado (2026-11-27, versión 0.6.1)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -33,6 +33,12 @@ Problemas conocidos:
 - Las texturas de lo que acaba de aparecer llegan tarde mientras el juego carga.
 - La primera partida de una versión nueva da tirones mientras el driver crea
   pipelines: usa **Preparar el juego** antes.
+- Con el perfil **Series S** el juego no arranca por encima de 1920x1080 (se
+  cierra a los segundos con 0xC0000005 o 0x80000003: no le cabe la memoria
+  de la imagen, como en la consola de verdad, que lo saca a 1080p). Hyper30X
+  lo deja en 1920x1080 solo, aunque se pida más.
+- Jugar mientras se prepara el juego (la caché de shaders a medio escribir)
+  lo cerró al arrancar: el lanzador ya no deja hacerlo.
 
 ## Requisitos
 

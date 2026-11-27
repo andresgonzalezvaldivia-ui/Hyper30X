@@ -30,7 +30,20 @@ jugó tres minutos (de 2.000 a 4.400 draws por frame) hasta que se cerró la
 ventana a mano, donde con los ajustes de la base se caía la GPU en segundos
 todas las veces. Va lento (de 0,5 a 20 fps al empezar), con 22 GB privados y
 1,4-3 GB de RAM libres: falta ver cuáles de los cinco hacen falta y bajar el
-resto. Solo `HYPER30X_RESIDENCY=1` no basta: se cerró a los 377 s.
+resto. Solo `HYPER30X_RESIDENCY=1` no basta: se cerró a los 377 s. Tampoco el modo
+sin el tope de listas y el reciclado (`HYPER30X_LATE_WAIT_LISTS=256`,
+`HYPER30X_BURY_LAG=16`, con las ventanas de 256 KiB): Series S a 1920x1080
+se cerró a los 16 s de partida. El tope de 64 listas cuesta unos 5 ms por
+frame esperando a la GPU (de ~95), el precio de no cerrarse.
+
+Con el modo entero, Series S a 1920x1080 sin trazado de rayos (0.6.1) jugó
+cuatro minutos: mediana de 96 ms por frame (unos 10 fps), el 10 % más lento
+por encima de 374 ms y un 16 % de frames de más de 250 ms, frente a 101 ms,
+567 ms y 29 % con Series X. El cuello es el procesador: de 94 ms por frame,
+78 son de preparar en la CPU (32 copiando 111 MB) y 42 de copiar de vuelta
+48 MB; la GPU trabaja 5. Con trazado de rayos la mediana sube a 128 ms (la
+GPU, a 28 ms por frame): un tercio más lento, como dicen los autores de la
+base.
 
 Lo que crece de golpe al empezar la partida, en 7 s (registro de memoria de
 la versión con diagnósticos, cada 5 s): unas 350-500 listas de comandos

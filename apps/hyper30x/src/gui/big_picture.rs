@@ -12,8 +12,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
-    vec2,
+    self, Align2, Color32, CornerRadius, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, vec2,
 };
 
 use super::gamepad::{Pad, Press};
@@ -61,6 +60,7 @@ struct Launch {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tile {
     Play,
+    Optimize,
     Profile,
     Resolution,
     SeriesS,
@@ -70,8 +70,9 @@ enum Tile {
 }
 
 /// JUGAR, then the row below it.
-const TILES: [Tile; 7] = [
+const TILES: [Tile; 8] = [
     Tile::Play,
+    Tile::Optimize,
     Tile::Profile,
     Tile::Resolution,
     Tile::SeriesS,
@@ -231,6 +232,11 @@ impl Launcher {
     fn activate(&mut self, tile: Tile, ctx: &egui::Context) {
         match tile {
             Tile::Play => self.play_big(),
+            Tile::Optimize => {
+                if !self.is_recommended() {
+                    self.apply_recommended();
+                }
+            }
             Tile::Profile => {
                 self.profile = match self.profile {
                     Profile::Fast => Profile::Ultra,
@@ -252,9 +258,7 @@ impl Launcher {
                 self.save();
             }
             Tile::Prepare => {
-                if matches!(self.title, Some(Ok(_)))
-                    && !self.preparing_any()
-                    && self.game.is_none()
+                if matches!(self.title, Some(Ok(_))) && !self.preparing_any() && self.game.is_none()
                 {
                     self.prepare(true);
                 }
@@ -268,6 +272,13 @@ impl Launcher {
     fn tile_text(&self, tile: Tile) -> (&'static str, String, Color32) {
         match tile {
             Tile::Play => ("Jugar", String::new(), MUTED),
+            Tile::Optimize => {
+                if self.is_recommended() {
+                    ("Optimizar", "En uso".to_owned(), OK)
+                } else {
+                    ("Optimizar", "Aplicar".to_owned(), ACCENT)
+                }
+            }
             Tile::Profile => (
                 "Rendimiento",
                 super::profile_label(self.profile).to_owned(),
@@ -276,11 +287,11 @@ impl Launcher {
             Tile::Resolution => (
                 "Resolución",
                 if self.resolution == "auto" {
-                    "Automática".to_owned()
+                    format!("Auto: {}", self.effective_resolution())
                 } else {
-                    self.resolution.clone()
+                    self.effective_resolution()
                 },
-                MUTED,
+                if self.oversized() { WARNING } else { MUTED },
             ),
             Tile::SeriesS => (
                 "Series S",
@@ -308,7 +319,13 @@ impl Launcher {
 
     /// The mouse over `rect` takes the focus there when it moves; a click
     /// chooses it.
-    fn focusable(&mut self, ui: &mut egui::Ui, rect: Rect, key: (&str, usize), quiet: bool) -> bool {
+    fn focusable(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        key: (&str, usize),
+        quiet: bool,
+    ) -> bool {
         let response = ui.interact(rect, Id::new(key), Sense::click());
         let moved = ui.ctx().input(|i| i.pointer.delta() != Vec2::ZERO);
         if response.hovered() && moved {
@@ -345,7 +362,7 @@ impl Launcher {
             hero,
             CornerRadius::same(radius(10.0, s)),
             Color32::from_rgb(0x15, 0x17, 0x1B),
-            Stroke::new(1.0_f32,BORDER),
+            Stroke::new(1.0_f32, BORDER),
             StrokeKind::Inside,
         );
         let mark = hero.height() * 0.78;
@@ -400,9 +417,11 @@ impl Launcher {
         if self.focusable(ui, play, ("big-home", 0), quiet) {
             chosen = Some(0);
         }
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(Id::new(("big-focus", 0usize)), self.big.focus == 0, 0.14);
+        let t = ui.ctx().animate_bool_with_time(
+            Id::new(("big-focus", 0usize)),
+            self.big.focus == 0,
+            0.14,
+        );
         let running = self.game.is_some();
         let ready = !running && !self.preparing_any();
         let r = play.expand(4.0 * s * t);
@@ -425,7 +444,8 @@ impl Launcher {
         } else {
             "Jugar"
         };
-        let text = painter.layout_no_wrap(label.to_owned(), theme::semibold(25.0 * s), Color32::WHITE);
+        let text =
+            painter.layout_no_wrap(label.to_owned(), theme::semibold(25.0 * s), Color32::WHITE);
         let icon = 18.0 * s;
         let gap = 14.0 * s;
         let start = r.center().x - (icon + gap + text.size().x) / 2.0;
@@ -463,9 +483,11 @@ impl Launcher {
             if self.focusable(ui, r, ("big-home", i), quiet) {
                 chosen = Some(i);
             }
-            let t = ui
-                .ctx()
-                .animate_bool_with_time(Id::new(("big-focus", i)), self.big.focus == i, 0.14);
+            let t = ui.ctx().animate_bool_with_time(
+                Id::new(("big-focus", i)),
+                self.big.focus == i,
+                0.14,
+            );
             let (title, value, color) = self.tile_text(tile);
             paint_tile(&painter, r, s, t, title, &value, color);
         }
@@ -606,7 +628,10 @@ impl Launcher {
         let top = center.y + 140.0 * s;
         for (i, (after, label)) in buttons.iter().enumerate() {
             let r = Rect::from_min_size(
-                Pos2::new(rect.center().x - total / 2.0 + i as f32 * (width + gap), top),
+                Pos2::new(
+                    rect.center().x - total / 2.0 + i as f32 * (width + gap),
+                    top,
+                ),
                 vec2(width, 60.0 * s),
             );
             if self.focusable(ui, r, ("big-ended", i), quiet) {
@@ -813,7 +838,7 @@ fn hints(painter: &egui::Painter, rect: Rect, s: f32, pad: bool, items: &[(&str,
             cap,
             CornerRadius::same(radius(round, s)),
             CAP,
-            Stroke::new(1.0_f32,BORDER),
+            Stroke::new(1.0_f32, BORDER),
             StrokeKind::Inside,
         );
         painter.galley(cap.center() - galley.size() / 2.0, galley, TEXT);

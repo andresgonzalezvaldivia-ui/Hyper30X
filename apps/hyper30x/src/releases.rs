@@ -10,6 +10,18 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.6.1",
+        date: "2026-11-27",
+        title: "Arranca siempre con Series S y ajustes recomendados",
+        notes: &[
+            "Con el perfil Series S la resolución queda en 1920x1080 como mucho: con más, el juego se cerraba a los segundos de arrancar (0xC0000005 o 0x80000003). La consola de verdad lo saca a 1080p.",
+            "Ajustes recomendados para este PC: un botón en Jugar (y el recuadro Optimizar en Big Picture) pone el perfil rápido, la resolución de tu pantalla, Series S con menos de 64 GB y sin trazado de rayos.",
+            "Medido en una RX 6950 XT con 32 GB: 96 ms por frame con los recomendados, 128 con trazado de rayos, y la mitad de tirones grandes que con Series X.",
+            "Aviso cuando la resolución es mucho más grande que la pantalla: cuesta más y no se ve mejor.",
+            "Comprobado que el modo de poca memoria necesita su tope de 64 listas: sin él vuelve el cierre al empezar la partida.",
+        ],
+    },
+    Release {
         version: "0.6.0",
         date: "2026-11-27",
         title: "Big Picture y lanzador nuevo",

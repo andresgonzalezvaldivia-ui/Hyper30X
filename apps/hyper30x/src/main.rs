@@ -235,7 +235,7 @@ fn main() -> Result<()> {
     let (applied, chosen) = unsafe {
         (
             profile::apply(config.profile.as_deref()),
-            display::apply(&config),
+            display::apply(&config, display::asks_series_s(&args)),
         )
     };
     // SAFETY: as above, still the only thread.
@@ -639,6 +639,9 @@ mod console {
                 "en ventana"
             }
         );
+        if chosen.capped {
+            println!(" Aviso    perfil Series S: 1920x1080 como mucho (con mas no arranca)");
+        }
         if let Some(other) = &applied.unknown {
             println!(" Aviso    perfil \"{other}\" desconocido; uso el rapido");
         }

@@ -15,6 +15,31 @@ const CONSOLE: (u32, u32) = (3840, 2160);
 /// The smallest output `auto` takes.
 pub const TESTED: (u32, u32) = (1920, 1080);
 
+/// The largest output the title starts with in the Series S profile (the
+/// real console's output for it). Above it, its render targets do not fit
+/// the Series S memory and it ends within seconds of starting: a write to
+/// address 0, or its own assert after an allocation was refused
+/// (`E_INVALIDARG`), 2560x1440 and 3840x2160 alike.
+pub const SERIES_S_MOST: (u32, u32) = (1920, 1080);
+
+/// `output` for the console asked for: in the Series S profile a size above
+/// [`SERIES_S_MOST`] is held to it. Also whether it was.
+pub fn for_console(output: Option<(u32, u32)>, series_s: bool) -> (Option<(u32, u32)>, bool) {
+    let area = |(w, h): (u32, u32)| u64::from(w) * u64::from(h);
+    match output {
+        Some(size) if series_s && area(size) > area(SERIES_S_MOST) => (Some(SERIES_S_MOST), true),
+        other => (other, false),
+    }
+}
+
+/// Whether `args` (the command line after the program) ask for the Series S
+/// profile (`--console series-s`).
+pub fn asks_series_s(args: &[std::ffi::OsString]) -> bool {
+    args.windows(2)
+        .any(|w| w[0].as_os_str() == "--console" && w[1].as_os_str() == "series-s")
+        || args.iter().any(|a| a.as_os_str() == "--console=series-s")
+}
+
 /// The output size `setting` asks for on `screen`: `auto` (or nothing) the
 /// largest title size that fits it and is at least [`TESTED`]; `None` for
 /// an unknown setting or an unknown screen.
@@ -67,22 +92,27 @@ pub fn dpi_aware() {}
 pub struct Chosen {
     pub output: Option<(u32, u32)>,
     pub fullscreen: bool,
+    /// The size asked for was above what the Series S profile starts with.
+    pub capped: bool,
 }
 
 /// Puts the display settings in the environment where the user has not
 /// set them: `HYPER30X_OUTPUT` (left out for the console's own 3840x2160)
-/// and `HYPER30X_FULLSCREEN`.
+/// and `HYPER30X_FULLSCREEN`. For the Series S profile (`series_s`) a size
+/// above [`SERIES_S_MOST`] is held to it, a size the user set too: the
+/// title would not start.
 ///
 /// # Safety
 ///
 /// Changes the process environment: call it while no other thread runs.
-pub unsafe fn apply(config: &hyper30x_core::Config) -> Chosen {
+pub unsafe fn apply(config: &hyper30x_core::Config, series_s: bool) -> Chosen {
     let set = |name: &str| std::env::var_os(name).is_some();
-    let output = match std::env::var("HYPER30X_OUTPUT") {
+    let asked = match std::env::var("HYPER30X_OUTPUT") {
         Ok(spec) => parse_output(&spec),
         Err(_) => output_for(config.resolution.as_deref(), screen()),
     };
-    if !set("HYPER30X_OUTPUT")
+    let (output, capped) = for_console(asked, series_s);
+    if (!set("HYPER30X_OUTPUT") || capped)
         && let Some((w, h)) = output.filter(|&o| o != CONSOLE)
     {
         // SAFETY: the caller guarantees no other thread runs.
@@ -96,7 +126,11 @@ pub unsafe fn apply(config: &hyper30x_core::Config) -> Chosen {
         // SAFETY: as above.
         unsafe { std::env::set_var("HYPER30X_FULLSCREEN", if fullscreen { "1" } else { "0" }) };
     }
-    Chosen { output, fullscreen }
+    Chosen {
+        output,
+        fullscreen,
+        capped,
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +161,48 @@ mod tests {
             Some((1920, 1080))
         );
         assert_eq!(output_for(Some("auto"), None), None);
+    }
+
+    #[test]
+    fn series_s_starts_with_1080p_at_most() {
+        let s = |size| for_console(Some(size), true);
+        assert_eq!(s((3840, 2160)), (Some((1920, 1080)), true));
+        assert_eq!(s((2560, 1440)), (Some((1920, 1080)), true));
+        assert_eq!(s((1920, 1080)), (Some((1920, 1080)), false));
+        assert_eq!(s((1280, 720)), (Some((1280, 720)), false));
+        assert_eq!(
+            for_console(Some((3840, 2160)), false),
+            (Some((3840, 2160)), false)
+        );
+        assert_eq!(for_console(None, true), (None, false));
+    }
+
+    #[test]
+    fn the_series_s_profile_is_asked_on_the_command_line() {
+        let args = |list: &[&str]| {
+            list.iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        assert!(asks_series_s(&args(&[
+            "run",
+            "x.exe",
+            "--execute",
+            "--console",
+            "series-s"
+        ])));
+        assert!(asks_series_s(&args(&[
+            "run",
+            "x.exe",
+            "--console=series-s"
+        ])));
+        assert!(!asks_series_s(&args(&[
+            "run",
+            "x.exe",
+            "--console",
+            "series-x"
+        ])));
+        assert!(!asks_series_s(&args(&["run", "x.exe"])));
     }
 
     #[test]
