@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-27, versión 0.5.1)
+## Estado (2026-11-27, versión 0.6.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -57,13 +57,27 @@ Problemas conocidos:
 cargo build --release -p hyper30x
 ```
 
-Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**:
+Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**,
+en **Big Picture** por defecto:
+
+- **Big Picture**: a pantalla completa, para jugar con mando (el primero que
+  esté conectado; el teclado y el ratón también valen). Tras la animación de
+  entrada salen el juego y **Jugar**, y debajo rendimiento, resolución,
+  Series S, preparar, la ventana de escritorio y salir. **A** (o Enter)
+  elige, **B** (o Esc) vuelve. Al jugar dice «Iniciando juego…» y
+  «Entrando…» cuando sale la ventana del juego, que arranca sin consola (su
+  registro queda en `ultima-partida.log`, junto a `crashes.log`). Al
+  terminar vuelve al frente con lo que pasó. **Ajustes → Abrir en Big
+  Picture** elige cómo se abre; `Hyper30X.exe --big-picture` o
+  `--escritorio` abre esa cara sin mirar los ajustes.
+
+En la ventana de escritorio:
 
 - **Jugar**:
   - Elige el exe del juego (se recuerda). Solo acepta juegos de Xbox: el exe
     tiene que estar en el `MicrosoftGame.config` de su carpeta.
-  - **Rendimiento**: perfil rápido, ultra o seguro, y la GPU que se usará. En
-    **Opciones avanzadas**: más de 30 FPS, perfil Series S y trazado de rayos.
+  - **Rendimiento**: perfil rápido, ultra o seguro; más de 30 FPS, perfil
+    Series S y trazado de rayos; y la GPU que se usará.
   - **Pantalla**: pantalla completa o ventana, y la resolución. La automática
     es la mayor resolución del juego que cabe en tu pantalla.
   - **Preparar el juego**: traduce todos los shaders y crea los pipelines que
@@ -83,7 +97,8 @@ Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**:
   tecla. Clic derecho la devuelve a la de GTA V. También la sensibilidad y la
   inversión del ratón.
 - **Versiones**: qué trae cada versión.
-- **Ajustes**: dónde están el archivo de ajustes, la caché y las partidas.
+- **Ajustes**: si se abre en Big Picture, y dónde están el archivo de
+  ajustes, la caché y las partidas.
 
 El logo de Hyper30X (un hexágono cian-violeta con una H en cursiva y tres
 líneas de velocidad) es el icono del ejecutable y de la ventana; se dibuja

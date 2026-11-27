@@ -48,6 +48,9 @@ pub struct Config {
     pub series_s: Option<bool>,
     /// `[rendimiento].trazado_rayos`: the title's ray-traced indirect light.
     pub ray_tracing: Option<bool>,
+    /// `[lanzador].big_picture`: the launcher opens in Big Picture (full
+    /// screen, for a controller); `None` is the default, yes.
+    pub big_picture: Option<bool>,
 }
 
 /// What the launcher saves into the config file.
@@ -62,6 +65,7 @@ pub struct Settings {
     pub unlocked_fps: bool,
     pub series_s: bool,
     pub ray_tracing: bool,
+    pub big_picture: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -77,6 +81,14 @@ struct FileConfig {
     mouse: FileMouse,
     #[serde(default, rename = "pantalla")]
     display: FileDisplay,
+    #[serde(default, rename = "lanzador")]
+    launcher: FileLauncher,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileLauncher {
+    big_picture: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -175,6 +187,7 @@ impl Config {
         cfg.series_s = parsed.performance.series_s;
         cfg.ray_tracing = parsed.performance.ray_tracing;
         cfg.resolution = parsed.display.resolution;
+        cfg.big_picture = parsed.launcher.big_picture;
         Ok(cfg)
     }
 
@@ -223,6 +236,7 @@ impl Config {
             unlocked_fps: None,
             series_s: None,
             ray_tracing: None,
+            big_picture: None,
         })
     }
 
@@ -283,6 +297,9 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
         Value::String(settings.resolution.clone()),
     );
     table.insert("pantalla".into(), Value::Table(display));
+    let mut launcher = Table::new();
+    launcher.insert("big_picture".into(), Value::Boolean(settings.big_picture));
+    table.insert("lanzador".into(), Value::Table(launcher));
     let keys: Table = settings
         .keys
         .iter()
@@ -406,6 +423,7 @@ mod tests {
             ),
             (Some(false), Some(false), Some(false))
         );
+        assert_eq!(parsed.launcher.big_picture, Some(true));
     }
 
     #[test]
@@ -423,6 +441,7 @@ mod tests {
             unlocked_fps: true,
             series_s: false,
             ray_tracing: true,
+            big_picture: false,
         };
         save_settings(&path, &settings).unwrap();
         let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -443,6 +462,7 @@ mod tests {
             (Some(true), Some(false), Some(true))
         );
         assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
+        assert_eq!(parsed.launcher.big_picture, Some(false));
         // A missing file is made, folder and all.
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");
         save_settings(&fresh, &settings).unwrap();

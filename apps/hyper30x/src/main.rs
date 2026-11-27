@@ -211,11 +211,23 @@ enum Console {
     SeriesS,
 }
 
+/// The launcher's arguments: none (the settings choose its face) or one of
+/// `--big-picture` and `--escritorio`; `None` for anything else (a command).
+fn launcher_face(args: &[std::ffi::OsString]) -> Option<Option<bool>> {
+    match args {
+        [] => Some(None),
+        [one] if one.as_os_str() == "--big-picture" => Some(Some(true)),
+        [one] if one.as_os_str() == "--escritorio" => Some(Some(false)),
+        _ => None,
+    }
+}
+
 fn main() -> Result<()> {
     // A double click: the launcher window, without the console Windows made.
-    if std::env::args_os().len() == 1 {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(big_picture) = launcher_face(&args) {
         console::release();
-        return gui::run();
+        return gui::run(big_picture);
     }
     display::dpi_aware();
     let config = hyper30x_core::Config::load().unwrap_or_default();
@@ -357,6 +369,9 @@ fn show_config() -> Result<()> {
 /// `prepare`: the shaders of the title's shader archive (`shaders.rpf`
 /// beside it, else its whole folder), then the pipelines runs drew with.
 fn prepare(exe: &std::path::Path) -> Result<()> {
+    let cache = hyper30x_core::Config::load().ok().map(|c| c.cache_dir);
+    // Named in the cache while it runs: a launcher waits for it.
+    let _running = cache.as_deref().and_then(system::Preparing::start);
     let folder = exe.parent().unwrap_or(std::path::Path::new("."));
     let archive = folder.join("shaders.rpf");
     let source = if archive.is_file() {
@@ -369,8 +384,8 @@ fn prepare(exe: &std::path::Path) -> Result<()> {
         source.display()
     );
     translate::precompile(vec![source], None, None)?;
-    if let Ok(config) = hyper30x_core::Config::load() {
-        let _ = system::mark_prepared(&config.cache_dir);
+    if let Some(cache) = &cache {
+        let _ = system::mark_prepared(cache);
     }
     #[cfg(windows)]
     {
@@ -457,6 +472,11 @@ mod console {
         use windows_sys::Win32::System::Console::{
             AllocConsole, GetConsoleProcessList, GetConsoleWindow, SetConsoleTitleW,
         };
+        // Started by Big Picture: no console window, the log in a file, and
+        // nothing to wait for at the end.
+        if hidden() {
+            return false;
+        }
         let title: Vec<u16> = "Hyper30X".encode_utf16().chain([0]).collect();
         let mut ids = [0u32; 2];
         // SAFETY: plain calls; the title is NUL-terminated and the list has room for 2.
@@ -519,6 +539,12 @@ mod console {
     #[cfg(not(windows))]
     pub fn open() -> bool {
         false
+    }
+
+    /// `HYPER30X_SIN_CONSOLA=1`: the launcher's Big Picture started this run
+    /// without a console, its output going to a file.
+    pub fn hidden() -> bool {
+        std::env::var_os("HYPER30X_SIN_CONSOLA").is_some_and(|v| v == "1")
     }
 
     /// Lets go of a console Windows made for this process alone (a double
@@ -654,4 +680,26 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         "no paths given and none configured (see hyper30x.example.toml)"
     );
     Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_launcher_face_comes_from_one_argument() {
+        let args = |list: &[&str]| {
+            list.iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(super::launcher_face(&args(&[])), Some(None));
+        assert_eq!(
+            super::launcher_face(&args(&["--big-picture"])),
+            Some(Some(true))
+        );
+        assert_eq!(
+            super::launcher_face(&args(&["--escritorio"])),
+            Some(Some(false))
+        );
+        assert_eq!(super::launcher_face(&args(&["run", "x.exe"])), None);
+    }
 }

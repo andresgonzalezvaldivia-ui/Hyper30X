@@ -45,3 +45,10 @@ completa = true
 # 1280x720, 1664x936, 1920x1080, 2560x1440, 3840x2160. The title renders at
 # 2/3 of it: smaller is faster.   env: HYPER30X_OUTPUT
 resolucion = "auto"
+
+[lanzador]
+# The launcher opens in Big Picture: full screen, for a controller (A to
+# choose, B to go back), with the game started without its console. false:
+# the desktop window. `Hyper30X.exe --big-picture` or `--escritorio` opens
+# that one whatever this says.
+big_picture = true

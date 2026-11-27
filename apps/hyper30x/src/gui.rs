@@ -1,63 +1,82 @@
-//! The launcher window, what a double click on `Hyper30X.exe` opens.
+//! The launcher, what a double click on `Hyper30X.exe` opens, in one of two
+//! faces:
 //!
-//! - Jugar: the title's exe (the last one picked), the performance profile,
-//!   the GPU in use and the button that starts the game: a child process
-//!   (`Hyper30X run <exe> --execute`) in a console of its own titled
-//!   Hyper30X with the run's whole log, so the launcher stays open.
-//! - Teclas: every action's key (GTA V's PC keys by default) and the mouse.
-//! - Versiones: what each version brought (`crate::releases`).
-//! - Ajustes: where the settings, the cache and the saves are.
+//! - Big Picture ([`big_picture`]): over the whole screen, for a
+//!   controller; the game starts without its console. The default.
+//! - The desktop window: Jugar (the title, its performance profile and
+//!   options, the screen, the preparation, the PC's state and JUGAR in the
+//!   bar below), Teclas (every action's key, GTA V's PC keys by default, and
+//!   the mouse), Versiones (`crate::releases`) and Ajustes (how the launcher
+//!   opens, and where the settings, the cache and the saves are). The game
+//!   starts in a console of its own titled Hyper30X with the run's whole log.
 //!
 //! Settings go to the config file that was read (`hyper30x.toml`), or to
 //! `%LOCALAPPDATA%\Hyper30X\hyper30x.toml`; the game reads them when it
 //! starts.
 
-use std::path::PathBuf;
-use std::process::Child;
+mod big_picture;
+mod gamepad;
+mod theme;
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Stroke, Vec2, vec2};
+use eframe::egui::{self, Align, Layout, Rect, RichText, Stroke, vec2};
 use hyper30x_core::keys::{self, Action, Bindings, Group};
 use hyper30x_core::{Config, Settings};
 
-use crate::logo;
 use crate::profile::{self, Profile};
 use crate::releases::RELEASES;
+use theme::{ACCENT, BG, BORDER, ERROR, MUTED, OK, PANEL, RAIL, RAISED, SUBTLE, TEXT, WARNING};
 
-const ACCENT: Color32 = Color32::from_rgb(0x00, 0xE5, 0xFF);
-const VIOLET: Color32 = Color32::from_rgb(0x7C, 0x4D, 0xFF);
-const BACKGROUND: Color32 = Color32::from_rgb(0x0B, 0x10, 0x1E);
-const SIDEBAR: Color32 = Color32::from_rgb(0x10, 0x16, 0x28);
-const CARD: Color32 = Color32::from_rgb(0x17, 0x1F, 0x35);
-const CARD_HOVER: Color32 = Color32::from_rgb(0x20, 0x2A, 0x46);
-const TEXT: Color32 = Color32::from_rgb(0xE8, 0xEC, 0xF5);
-const MUTED: Color32 = Color32::from_rgb(0x8A, 0x96, 0xB0);
-const WARNING: Color32 = Color32::from_rgb(0xFF, 0xB0, 0x4D);
-const ERROR: Color32 = Color32::from_rgb(0xFF, 0x6B, 0x81);
-const OK: Color32 = Color32::from_rgb(0x5E, 0xF0, 0xA8);
+/// The sizes the title can draw at, as the launcher offers them.
+const RESOLUTIONS: [&str; 6] = [
+    "auto",
+    "1280x720",
+    "1664x936",
+    "1920x1080",
+    "2560x1440",
+    "3840x2160",
+];
 
-/// Opens the launcher and returns when its window is closed.
-pub fn run() -> anyhow::Result<()> {
+/// Opens the launcher and returns when its window is closed: in Big Picture
+/// if `big_picture` says so, else as the settings say (yes unless set).
+pub fn run(big_picture: Option<bool>) -> anyhow::Result<()> {
+    let big = big_picture.unwrap_or_else(|| {
+        Config::load()
+            .ok()
+            .and_then(|c| c.big_picture)
+            .unwrap_or(true)
+    });
     let icon = egui::IconData {
-        rgba: logo::rgba(64),
+        rgba: crate::logo::rgba(64),
         width: 64,
         height: 64,
     };
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Hyper30X")
+        .with_inner_size([1100.0, 740.0])
+        .with_min_inner_size([900.0, 600.0])
+        .with_fullscreen(big)
+        .with_icon(icon);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Hyper30X")
-            .with_inner_size([1000.0, 760.0])
-            .with_min_inner_size([860.0, 560.0])
-            .with_icon(icon),
+        viewport,
         centered: true,
         ..Default::default()
     };
     eframe::run_native(
         "Hyper30X",
         options,
-        Box::new(|cc| Ok(Box::new(Launcher::new(&cc.egui_ctx)))),
+        Box::new(move |cc| Ok(Box::new(Launcher::new(&cc.egui_ctx, big)))),
     )
     .map_err(|e| anyhow::anyhow!("la ventana de Hyper30X no pudo abrirse: {e}"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Desktop,
+    BigPicture,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,6 +98,11 @@ struct Listening {
 }
 
 struct Launcher {
+    mode: Mode,
+    /// Big Picture's own state.
+    big: big_picture::State,
+    /// Whether the launcher opens in Big Picture (`[lanzador].big_picture`).
+    start_big: bool,
     page: Page,
     exe: Option<PathBuf>,
     /// What the exe is: an Xbox title, or why not (`crate::title`).
@@ -110,6 +134,10 @@ struct Launcher {
     game: Option<Child>,
     /// `Hyper30X prepare`, while it runs.
     preparing: Option<Child>,
+    /// A `prepare` running outside this window (another launcher's, or one a
+    /// closed launcher left behind), and when that was last looked at.
+    elsewhere: Option<u32>,
+    elsewhere_checked: Option<Instant>,
     /// The last time the game ended with an error: its code and the report
     /// put on the clipboard.
     crash: Option<(u32, String)>,
@@ -125,8 +153,8 @@ struct Launcher {
 }
 
 impl Launcher {
-    fn new(ctx: &egui::Context) -> Self {
-        style(ctx);
+    fn new(ctx: &egui::Context, big: bool) -> Self {
+        theme::apply(ctx);
         let (config, mut warnings) = match Config::load() {
             Ok(config) => (config, Vec::new()),
             Err(e) => (
@@ -145,6 +173,9 @@ impl Launcher {
             _ => Page::Play,
         };
         let mut launcher = Launcher {
+            mode: if big { Mode::BigPicture } else { Mode::Desktop },
+            big: big_picture::State::new(),
+            start_big: config.big_picture.unwrap_or(true),
             page,
             exe: crate::last_exe(),
             title: None,
@@ -171,6 +202,8 @@ impl Launcher {
             assigned: None,
             game: None,
             preparing: None,
+            elsewhere: None,
+            elsewhere_checked: None,
             crash: None,
             status: None,
             settings_file: config.settings_file().ok(),
@@ -186,6 +219,7 @@ impl Launcher {
                 unlocked_fps: false,
                 series_s: false,
                 ray_tracing: false,
+                big_picture: true,
             },
             warnings,
         };
@@ -213,6 +247,7 @@ impl Launcher {
             unlocked_fps: self.unlocked_fps,
             series_s: self.series_s,
             ray_tracing: self.ray_tracing,
+            big_picture: self.start_big,
         }
     }
 
@@ -258,36 +293,109 @@ impl Launcher {
         }
     }
 
-    /// Starts the game in its own Hyper30X console, after saving what it
-    /// will read.
-    fn launch(&mut self) {
-        let Some(exe) = self.exe.clone() else { return };
+    /// Switches the face, the window over the whole screen in Big Picture.
+    fn set_mode(&mut self, mode: Mode, ctx: &egui::Context) {
+        self.mode = mode;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(mode == Mode::BigPicture));
+        if mode == Mode::BigPicture {
+            self.big.restart();
+        }
+    }
+
+    /// The game's name, or that there is none yet.
+    fn game_name(&self) -> String {
+        match (&self.title, &self.exe) {
+            (Some(Ok(title)), _) => title.name.clone(),
+            (_, Some(exe)) => file_name(exe),
+            (_, None) => "Ningún juego elegido".to_owned(),
+        }
+    }
+
+    /// The settings the game will start with, in one line.
+    fn summary(&self) -> String {
+        let mut parts = vec![format!("Perfil {}", profile_label(self.profile).to_lowercase())];
+        parts.push(if self.resolution == "auto" {
+            "resolución automática".to_owned()
+        } else {
+            self.resolution.clone()
+        });
+        if self.series_s {
+            parts.push("Series S".to_owned());
+        }
+        if self.unlocked_fps {
+            parts.push("más de 30 FPS".to_owned());
+        }
+        if self.ray_tracing {
+            parts.push("trazado de rayos".to_owned());
+        }
+        if saves_memory(self.memory) {
+            parts.push("modo de poca memoria".to_owned());
+        }
+        parts.join(" · ")
+    }
+
+    /// The title's folder beside the saves (`crashes.log`, the last run's
+    /// log), or the saves' folder without a title.
+    fn title_dir(&self) -> PathBuf {
+        match &self.title {
+            Some(Ok(t)) => self.data_dir.join(format!("{:08X}", t.title_id)),
+            _ => self.data_dir.clone(),
+        }
+    }
+
+    /// Starts the game, after saving what it will read: in a console of its
+    /// own with the whole log, or (`hidden`, from Big Picture) without one,
+    /// its output in `ultima-partida.log` beside `crashes.log`.
+    fn start_game(&mut self, hidden: bool) -> bool {
+        let Some(exe) = self.exe.clone() else {
+            return false;
+        };
         if let Some(Err(why)) = &self.title {
             let why = why.clone();
-            return self.tell(why, true);
+            self.tell(why, true);
+            return false;
         }
-        if self.unsaved() && !self.save() {
-            return;
+        if self.preparing_any() {
+            self.tell("Espera a que termine la preparación del juego.", true);
+            return false;
+        }
+        if self.game.is_some() || (self.unsaved() && !self.save()) {
+            return false;
         }
         let series_s = self.series_s;
-        let started = in_console(|c| {
+        let profile = self.profile_name();
+        let args = |c: &mut Command| {
             c.arg("run")
                 .arg(&exe)
                 .arg("--execute")
-                .env("HYPER30X_PERFIL", self.profile_name());
+                .env("HYPER30X_PERFIL", profile);
             if series_s {
                 c.args(["--console", "series-s"]);
             }
-        });
+        };
+        let started = if hidden {
+            hidden_run(args, &self.title_dir().join("ultima-partida.log"))
+        } else {
+            in_console(args)
+        };
         match started {
             Ok(child) => {
                 self.game = Some(child);
+                self.crash = None;
                 self.tell(
-                    "El juego arranca en la consola Hyper30X, con todo el registro.",
+                    if hidden {
+                        "Iniciando el juego."
+                    } else {
+                        "El juego arranca en la consola Hyper30X, con todo el registro."
+                    },
                     false,
                 );
+                true
             }
-            Err(e) => self.tell(format!("No pude arrancar el juego: {e}"), true),
+            Err(e) => {
+                self.tell(format!("No pude arrancar el juego: {e}"), true);
+                false
+            }
         }
     }
 
@@ -322,34 +430,64 @@ impl Launcher {
             ("Series S", yes(self.series_s)),
             ("Trazado de rayos", yes(self.ray_tracing)),
             ("Preparado", yes(self.prepared)),
+            ("Big Picture", yes(self.mode == Mode::BigPicture)),
         ];
-        let log = match &self.title {
-            Some(Ok(t)) => self
-                .data_dir
-                .join(format!("{:08X}", t.title_id))
-                .join("crashes.log"),
-            _ => self.data_dir.join("crashes.log"),
-        };
-        let last = crate::crash::last_entry(&log, 4000);
+        let last = crate::crash::last_entry(&self.title_dir().join("crashes.log"), 4000);
         crate::crash::report(code, &context, last.as_deref())
     }
 
-    /// Translates every shader and makes the pipelines runs used, in a
-    /// console of its own (`Hyper30X prepare`).
-    fn prepare(&mut self) {
+    /// Translates every shader and makes the pipelines runs used: in a
+    /// console of its own (`Hyper30X prepare`), or (`hidden`) without one,
+    /// its output in `preparacion.log` beside the saves.
+    fn prepare(&mut self, hidden: bool) {
         let Some(exe) = self.exe.clone() else { return };
-        match in_console(|c| {
+        let args = |c: &mut Command| {
             c.arg("prepare").arg(&exe);
-        }) {
+        };
+        let started = if hidden {
+            hidden_run(args, &self.data_dir.join("preparacion.log"))
+        } else {
+            in_console(args)
+        };
+        match started {
             Ok(child) => {
                 self.preparing = Some(child);
                 self.tell(
-                    "Preparando el juego en la consola Hyper30X: unos minutos.",
+                    if hidden {
+                        "Preparando el juego: unos minutos."
+                    } else {
+                        "Preparando el juego en la consola Hyper30X: unos minutos."
+                    },
                     false,
                 );
             }
             Err(e) => self.tell(format!("No pude preparar el juego: {e}"), true),
         }
+    }
+
+    /// Whether the title is being prepared, here or elsewhere: the game does
+    /// not start on a cache being written.
+    fn preparing_any(&self) -> bool {
+        self.preparing.is_some() || self.elsewhere.is_some()
+    }
+
+    /// Looks, once a second, for a preparation running outside this window;
+    /// when one ends, the title may be prepared.
+    fn poll_elsewhere(&mut self) {
+        if self
+            .elsewhere_checked
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.elsewhere_checked = Some(Instant::now());
+        let ours = self.preparing.as_ref().map(Child::id);
+        let now = crate::system::preparing_elsewhere(&self.cache_dir)
+            .filter(|pid| Some(*pid) != ours);
+        if self.elsewhere.is_some() && now.is_none() {
+            self.prepared = crate::system::prepared(&self.cache_dir);
+        }
+        self.elsewhere = now;
     }
 
     fn poll_preparing(&mut self) {
@@ -366,7 +504,7 @@ impl Launcher {
                 );
             } else {
                 self.tell(
-                    format!("La preparación terminó con un error ({status}): mira su consola."),
+                    format!("La preparación terminó con un error ({status})."),
                     true,
                 );
             }
@@ -448,27 +586,59 @@ impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_game();
         self.poll_preparing();
+        self.poll_elsewhere();
+        match self.mode {
+            Mode::BigPicture => self.big_picture(ctx),
+            Mode::Desktop => self.desktop(ctx),
+        }
+    }
+}
+
+/// The desktop window.
+impl Launcher {
+    fn desktop(&mut self, ctx: &egui::Context) {
         self.poll_listening(ctx);
         egui::SidePanel::left("nav")
-            .exact_width(220.0)
+            .exact_width(212.0)
             .resizable(false)
-            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(18.0))
-            .show(ctx, |ui| self.sidebar(ui));
+            .frame(
+                egui::Frame::new()
+                    .fill(RAIL)
+                    .stroke(Stroke::new(1.0_f32,BORDER))
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 14,
+                        top: 18,
+                        bottom: 14,
+                    }),
+            )
+            .show(ctx, |ui| self.rail(ui));
         if self.page == Page::Play {
             egui::TopBottomPanel::bottom("jugar")
+                .exact_height(76.0)
                 .frame(
                     egui::Frame::new()
-                        .fill(SIDEBAR)
-                        .inner_margin(egui::Margin::symmetric(28, 14)),
+                        .fill(RAIL)
+                        .stroke(Stroke::new(1.0_f32,BORDER))
+                        .inner_margin(egui::Margin::symmetric(28, 0)),
                 )
                 .show(ctx, |ui| self.play_bar(ui));
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(28.0))
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin {
+                left: 36,
+                right: 24,
+                top: 26,
+                bottom: 8,
+            }))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        // A column easy to read on a wide window; never past
+                        // the edge of a narrow one (set_max_width can widen).
+                        let width = ui.available_width().min(880.0);
+                        ui.set_max_width(width);
                         match self.page {
                             Page::Play => self.play(ui),
                             Page::Keys => self.keys(ui),
@@ -481,377 +651,407 @@ impl eframe::App for Launcher {
                             ui.add_space(14.0);
                             ui.label(RichText::new(text).color(if *failed { ERROR } else { OK }));
                         }
+                        ui.add_space(24.0);
                     });
             });
-        if self.game.is_some() || self.preparing.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(250));
-        }
+        // A second at the most between looks, for a preparation started or
+        // ended outside this window.
+        ctx.request_repaint_after(if self.game.is_some() || self.preparing_any() {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_secs(1)
+        });
     }
-}
 
-impl Launcher {
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
+    fn rail(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            draw_logo(ui, 46.0);
+            theme::logo(ui, 30.0);
+            ui.add_space(2.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new("Hyper30X").size(24.0).strong().color(TEXT));
-                ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).color(MUTED));
+                ui.label(
+                    RichText::new("Hyper30X")
+                        .font(theme::semibold(16.0))
+                        .color(TEXT),
+                );
+                ui.label(
+                    RichText::new(format!("Versión {}", env!("CARGO_PKG_VERSION")))
+                        .font(theme::regular(12.0))
+                        .color(SUBTLE),
+                );
             });
         });
-        ui.add_space(26.0);
-        for (page, icon, name) in [
-            (Page::Play, "▶", "Jugar"),
-            (Page::Keys, "⌨", "Teclas"),
-            (Page::Releases, "☰", "Versiones"),
-            (Page::Settings, "⚙", "Ajustes"),
+        ui.add_space(24.0);
+        for (page, name) in [
+            (Page::Play, "Jugar"),
+            (Page::Keys, "Teclas"),
+            (Page::Releases, "Versiones"),
+            (Page::Settings, "Ajustes"),
         ] {
-            let selected = self.page == page;
-            let text = RichText::new(format!("{icon}   {name}"))
-                .size(17.0)
-                .color(if selected { BACKGROUND } else { TEXT });
-            let button = egui::Button::new(text)
-                .min_size(vec2(ui.available_width(), 42.0))
-                .fill(if selected { ACCENT } else { SIDEBAR })
-                .stroke(Stroke::NONE)
-                .corner_radius(10);
-            if ui.add(button).clicked() {
+            if theme::nav_item(ui, self.page == page, name).clicked() {
                 self.page = page;
             }
-            ui.add_space(4.0);
+            ui.add_space(2.0);
         }
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-            if self.game.is_some() {
-                ui.label(RichText::new("•  Juego en marcha").color(OK));
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            let wide = vec2(ui.available_width(), 34.0);
+            if ui
+                .add(theme::secondary("Big Picture").min_size(wide))
+                .on_hover_text("Pantalla completa, para jugar con mando")
+                .clicked()
+            {
+                let ctx = ui.ctx().clone();
+                self.set_mode(Mode::BigPicture, &ctx);
             }
-            if self.preparing.is_some() {
-                ui.label(RichText::new("•  Preparando el juego").color(ACCENT));
-            }
+            ui.add_space(10.0);
             if self.unsaved() {
-                ui.label(RichText::new("•  Cambios sin guardar").color(WARNING));
+                theme::status(ui, WARNING, "Cambios sin guardar");
+            }
+            if self.preparing_any() {
+                theme::status(ui, ACCENT, "Preparando el juego");
+            }
+            if self.game.is_some() {
+                theme::status(ui, OK, "Juego en marcha");
             }
         });
     }
 
     fn play(&mut self, ui: &mut egui::Ui) {
-        title(ui, "Jugar", "Elige el ejecutable del juego y pulsa JUGAR.");
-        card(ui, |ui| {
-            ui.label(RichText::new("Juego").size(16.0).strong().color(TEXT));
-            ui.add_space(4.0);
-            match &self.exe {
-                Some(exe) => {
-                    let name = exe
-                        .file_name()
-                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                    match &self.title {
-                        Some(Ok(title)) => {
-                            ui.label(RichText::new(&title.name).size(20.0).strong().color(ACCENT));
-                            ui.label(
-                                RichText::new(format!(
-                                    "Juego de Xbox Series  ·  {name}  ·  título {:08X}",
-                                    title.title_id
-                                ))
-                                .color(OK),
-                            );
-                        }
-                        Some(Err(why)) => {
-                            ui.label(RichText::new(name).size(18.0).color(TEXT));
-                            ui.label(RichText::new(format!("⚠ {why}")).color(WARNING));
-                        }
-                        None => {
-                            ui.label(RichText::new(name).size(18.0).color(ACCENT));
-                        }
-                    }
-                    ui.label(RichText::new(exe.display().to_string()).color(MUTED));
-                }
-                None => {
-                    ui.label(
-                        RichText::new("Todavía no has elegido el exe del juego.").color(MUTED),
+        self.game_card(ui);
+        theme::section(ui, "Rendimiento", |ui| {
+            theme::row(
+                ui,
+                true,
+                "Perfil",
+                Some(profile_detail(self.profile)),
+                |ui| {
+                    theme::segmented(
+                        ui,
+                        &mut self.profile,
+                        &[
+                            (Profile::Fast, "Rápido"),
+                            (Profile::Ultra, "Ultra"),
+                            (Profile::Safe, "Seguro"),
+                        ],
                     );
-                }
-            }
-            ui.add_space(8.0);
-            if ui.add(secondary_button("Elegir exe…")).clicked() {
-                self.pick();
-            }
-        });
-        card(ui, |ui| {
-            ui.label(RichText::new("Rendimiento").size(16.0).strong().color(TEXT));
-            ui.add_space(4.0);
-            ui.radio_value(
-                &mut self.profile,
-                Profile::Fast,
-                "Rápido (recomendado): las mejoras de velocidad medidas",
+                },
             );
-            ui.radio_value(
-                &mut self.profile,
-                Profile::Ultra,
-                "Ultra: el rápido y los parches del renderizador (más FPS, en pruebas)",
+            theme::row(
+                ui,
+                false,
+                "Más de 30 FPS",
+                Some("Menús y vídeos a 60; en la calle depende de la GPU."),
+                |ui| {
+                    theme::switch(ui, &mut self.unlocked_fps);
+                },
             );
-            ui.radio_value(
-                &mut self.profile,
-                Profile::Safe,
-                "Seguro: sin ellas, si ves fallos gráficos o cuelgues",
+            theme::row(
+                ui,
+                false,
+                "Perfil Series S",
+                Some("1080p y menos memoria: el más ligero con 32 GB de RAM."),
+                |ui| {
+                    theme::switch(ui, &mut self.series_s);
+                },
             );
-            ui.add_space(6.0);
-            egui::CollapsingHeader::new(RichText::new("Opciones avanzadas").color(TEXT))
-                .id_salt("avanzadas")
-                .default_open(self.unlocked_fps || self.series_s || self.ray_tracing)
-                .show(ui, |ui| {
-                    ui.checkbox(
-                        &mut self.unlocked_fps,
-                        "Más de 30 FPS (menús y vídeos a 60; en la calle depende de tu GPU)",
-                    );
-                    ui.checkbox(
-                        &mut self.series_s,
-                        "Perfil Series S: 1080p, menos memoria y algo más rápido",
-                    );
-                    ui.checkbox(
-                        &mut self.ray_tracing,
-                        "Trazado de rayos: interiores iluminados, un tercio más lento",
-                    );
-                });
-            ui.add_space(8.0);
-            match &self.gpu {
-                Some(gpu) => ui.label(
-                    RichText::new(format!(
-                        "GPU: {}  ·  {}  ·  {:.1} GB",
-                        gpu.name,
-                        hyper30x_gpu::adapter::vendor_name(gpu.vendor),
-                        gpu.memory_mb as f32 / 1024.0
-                    ))
-                    .color(MUTED),
-                ),
-                None => ui.label(
-                    RichText::new("No encontré una GPU con Direct3D 12 nivel 12_0.").color(WARNING),
-                ),
+            theme::row(
+                ui,
+                false,
+                "Trazado de rayos",
+                Some("Luz indirecta en interiores; un tercio más lento."),
+                |ui| {
+                    theme::switch(ui, &mut self.ray_tracing);
+                },
+            );
+            let gpu = match &self.gpu {
+                Some(g) => format!("{}  ·  {:.0} GB", g.name, g.memory_mb as f32 / 1024.0),
+                None => "Ninguna con Direct3D 12 nivel 12_0".to_owned(),
             };
+            theme::row(ui, false, "Tarjeta gráfica", None, |ui| {
+                ui.label(RichText::new(gpu).font(theme::regular(13.5)).color(MUTED));
+            });
         });
-        card(ui, |ui| self.display_card(ui));
-        card(ui, |ui| self.prepare_card(ui));
-        card(ui, |ui| self.system_card(ui));
+        theme::section(ui, "Pantalla", |ui| self.display_rows(ui));
+        theme::section(ui, "Preparación", |ui| self.prepare_row(ui));
+        theme::section(ui, "Estado del PC", |ui| self.system_rows(ui));
+    }
+
+    /// The game: its name, what it is, and the button to choose another.
+    fn game_card(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::new()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0_f32,BORDER))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(20, 16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_max_width((ui.available_width() - 170.0).max(200.0));
+                        ui.label(
+                            RichText::new("JUEGO")
+                                .font(theme::semibold(11.5))
+                                .color(SUBTLE)
+                                .extra_letter_spacing(0.8),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new(self.game_name())
+                                .font(theme::bold(24.0))
+                                .color(TEXT),
+                        );
+                        match (&self.exe, &self.title) {
+                            (Some(exe), Some(Ok(title))) => {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Xbox Series  ·  {}  ·  título {:08X}",
+                                        file_name(exe),
+                                        title.title_id
+                                    ))
+                                    .font(theme::regular(13.0))
+                                    .color(MUTED),
+                                );
+                                ui.label(
+                                    RichText::new(exe.display().to_string())
+                                        .font(theme::regular(12.0))
+                                        .color(SUBTLE),
+                                );
+                            }
+                            (Some(_), Some(Err(why))) => {
+                                ui.label(
+                                    RichText::new(why)
+                                        .font(theme::regular(13.0))
+                                        .color(WARNING),
+                                );
+                            }
+                            (Some(exe), None) => {
+                                ui.label(
+                                    RichText::new(exe.display().to_string())
+                                        .font(theme::regular(12.0))
+                                        .color(SUBTLE),
+                                );
+                            }
+                            (None, _) => {
+                                ui.label(
+                                    RichText::new(
+                                        "Elige el exe del juego de Xbox, el que está junto a \
+                                         MicrosoftGame.config.",
+                                    )
+                                    .font(theme::regular(13.0))
+                                    .color(MUTED),
+                                );
+                            }
+                        }
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = if self.exe.is_some() {
+                            "Cambiar…"
+                        } else {
+                            "Elegir juego…"
+                        };
+                        if ui.add(theme::secondary(label)).clicked() {
+                            self.pick();
+                        }
+                    });
+                });
+            });
+    }
+
+    fn display_rows(&mut self, ui: &mut egui::Ui) {
+        theme::row(
+            ui,
+            true,
+            "Pantalla completa",
+            Some("En el juego, F11 o Alt+Enter la cambian."),
+            |ui| {
+                theme::switch(ui, &mut self.fullscreen);
+            },
+        );
+        let screen = crate::display::screen();
+        let auto = crate::display::output_for(Some("auto"), screen)
+            .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
+        let detail = format!(
+            "Tu pantalla: {}. El juego dibuja a 2/3 de la elegida: menos resolución, más FPS.",
+            screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"))
+        );
+        theme::row(ui, false, "Resolución", Some(&detail), |ui| {
+            egui::ComboBox::from_id_salt("resolucion")
+                .selected_text(resolution_label(&self.resolution, &auto))
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    for value in RESOLUTIONS {
+                        ui.selectable_value(
+                            &mut self.resolution,
+                            value.to_owned(),
+                            resolution_label(value, &auto),
+                        );
+                    }
+                });
+        });
+    }
+
+    fn prepare_row(&mut self, ui: &mut egui::Ui) {
+        let detail = if self.elsewhere.is_some() && self.preparing.is_none() {
+            "Otra ventana de Hyper30X lo está preparando: unos minutos."
+        } else if self.preparing.is_some() {
+            "Traduciendo los shaders y creando los pipelines: unos minutos."
+        } else if self.prepared {
+            "Listo para esta versión."
+        } else {
+            "Sin preparar: la primera partida dará tirones mientras se crean. Una vez al \
+             instalar o actualizar Hyper30X o el driver de la GPU."
+        };
+        let can =
+            matches!(self.title, Some(Ok(_))) && !self.preparing_any() && self.game.is_none();
+        theme::row(ui, true, "Shaders y pipelines", Some(detail), |ui| {
+            let text = if self.preparing_any() {
+                "Preparando…"
+            } else if self.prepared {
+                "Volver a preparar"
+            } else {
+                "Preparar"
+            };
+            if ui.add_enabled(can, theme::secondary(text)).clicked() {
+                self.prepare(false);
+            }
+        });
     }
 
     /// What the PC has that the title needs: memory, room on the system
     /// drive (the GPU driver's shader cache is there) and the preparation.
-    fn system_card(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            RichText::new("Estado del PC")
-                .size(16.0)
-                .strong()
-                .color(TEXT),
-        );
-        ui.add_space(4.0);
-        let row =
-            |ui: &mut egui::Ui, good: bool, text: String| {
-                ui.label(
-                    RichText::new(format!("{}  {text}", if good { "✔" } else { "⚠" }))
-                        .color(if good { OK } else { WARNING }),
-                );
-            };
+    fn system_rows(&mut self, ui: &mut egui::Ui) {
         match self.memory {
             Some(bytes) => {
                 let gb = crate::system::gb(bytes);
                 let enough = !profile::low_memory(Some(bytes));
-                row(
-                    ui,
-                    enough,
-                    if enough {
-                        format!("Memoria: {gb} GB")
-                    } else if saves_memory(self.memory) {
-                        format!(
-                            "Memoria: {gb} GB. El emulador va en modo de poca memoria, pero el \
-                             juego llega a usar más de 20 GB: cierra el navegador, los lanzadores \
-                             de juegos y otros programas antes de jugar."
-                        )
-                    } else {
-                        format!(
-                            "Memoria: {gb} GB, con el modo de poca memoria apagado \
-                             (HYPER30X_POCA_MEMORIA=0): al empezar la partida la GPU puede caerse."
-                        )
-                    },
-                );
+                let detail = if enough {
+                    ""
+                } else if saves_memory(self.memory) {
+                    "El modo de poca memoria va solo, pero el juego llega a usar más de 20 GB: \
+                     cierra el navegador y los lanzadores de juegos antes de jugar."
+                } else {
+                    "El modo de poca memoria está apagado (HYPER30X_POCA_MEMORIA=0): al \
+                     empezar la partida la GPU puede caerse."
+                };
+                theme::check(ui, true, enough, &format!("Memoria: {gb} GB"), detail);
             }
-            None => row(ui, false, "Memoria: no pude leerla".to_owned()),
+            None => theme::check(ui, true, false, "Memoria: no pude leerla", ""),
         }
         if let Some(bytes) = self.system_free {
             let gb = crate::system::gb(bytes);
             let enough = bytes >= 10 << 30;
             let drive = crate::system::system_drive().display().to_string();
-            let drive = drive.trim_end_matches('\\');
-            row(
+            let drive = drive.trim_end_matches('\\').to_owned();
+            theme::check(
                 ui,
+                false,
                 enough,
+                &format!("Libre en {drive} {gb} GB"),
                 if enough {
-                    format!("Espacio libre en {drive} {gb} GB")
+                    ""
                 } else {
-                    format!(
-                        "Espacio libre en {drive} {gb} GB. El driver de la GPU guarda ahí sus shaders: \
-                         deja al menos 10 GB libres o la carga irá más lenta."
-                    )
+                    "El driver de la GPU guarda ahí sus shaders: deja al menos 10 GB libres o \
+                     la carga irá más lenta."
                 },
             );
         }
-        row(
+        theme::check(
             ui,
+            false,
             self.prepared,
             if self.prepared {
-                "Juego preparado con esta versión".to_owned()
+                "Juego preparado con esta versión"
             } else {
-                "Juego sin preparar con esta versión: pulsa «Preparar shaders» (arriba)".to_owned()
+                "Juego sin preparar con esta versión"
             },
+            "",
         );
-        ui.add_space(6.0);
-        if ui.add(secondary_button("Volver a mirar")).clicked() {
+        ui.add_space(2.0);
+        if ui.add(theme::secondary("Volver a mirar")).clicked() {
             self.memory = crate::system::memory();
             self.system_free = crate::system::free_space(&crate::system::system_drive());
             self.prepared = crate::system::prepared(&self.cache_dir);
         }
+        ui.add_space(12.0);
     }
 
-    /// JUGAR, always in sight below the play page, with what happened last.
+    /// The bar below the play page: the game and what happened last, and
+    /// JUGAR.
     fn play_bar(&mut self, ui: &mut egui::Ui) {
         let running = self.game.is_some();
         let is_title = matches!(self.title, Some(Ok(_)));
-        let ready = is_title && !running && self.preparing.is_none();
-        let text = RichText::new(if running { "EN MARCHA" } else { "▶  JUGAR" })
-            .size(24.0)
-            .strong()
-            .color(if running { TEXT } else { BACKGROUND });
-        let play = egui::Button::new(text)
-            .min_size(vec2(280.0, 64.0))
-            .fill(if running { VIOLET } else { ACCENT })
-            .corner_radius(14);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(ready, play).clicked() {
-                self.launch();
+        let ready = is_title && !running && !self.preparing_any();
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let label = if running { "En marcha" } else { "Jugar" };
+            if ui
+                .add_enabled(ready, theme::primary(label, vec2(150.0, 42.0)))
+                .clicked()
+            {
+                self.start_game(false);
             }
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.add_space(8.0);
-                let hint = if self.preparing.is_some() {
-                    Some("Espera a que termine la preparación.")
-                } else if self.exe.is_none() {
-                    Some("Primero elige el exe del juego.")
-                } else if !is_title {
-                    Some("Elige el exe del juego de Xbox para poder jugar.")
-                } else {
-                    None
-                };
-                if let Some(hint) = hint {
-                    ui.label(RichText::new(hint).color(MUTED));
+            if let Some((code, report)) = self.crash.clone() {
+                ui.add_space(4.0);
+                let safe_retry = crate::crash::is_gpu(code) && self.profile != Profile::Safe;
+                if safe_retry
+                    && ui
+                        .add_enabled(ready, theme::secondary("Reintentar en modo seguro"))
+                        .clicked()
+                {
+                    self.profile = Profile::Safe;
+                    self.crash = None;
+                    self.start_game(false);
                 }
-                if let Some((text, failed)) = &self.status {
-                    ui.label(RichText::new(text).color(if *failed { ERROR } else { OK }));
+                if ui.add(theme::secondary("Copiar informe")).clicked() {
+                    let copied = crate::crash::copy_to_clipboard(&report);
+                    self.tell(
+                        if copied {
+                            "Informe copiado al portapapeles."
+                        } else {
+                            "No pude copiar el informe."
+                        },
+                        !copied,
+                    );
                 }
-                if let Some((code, report)) = self.crash.clone() {
-                    ui.horizontal(|ui| {
-                        if ui.add(secondary_button("Copiar informe")).clicked() {
-                            let copied = crate::crash::copy_to_clipboard(&report);
-                            self.tell(
-                                if copied {
-                                    "Informe copiado al portapapeles."
-                                } else {
-                                    "No pude copiar el informe."
-                                },
-                                !copied,
-                            );
+            }
+            ui.add_space(16.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(self.game_name())
+                                .font(theme::semibold(15.0))
+                                .color(TEXT),
+                        )
+                        .truncate(),
+                    );
+                    let (line, color) = match &self.status {
+                        Some((text, true)) => (text.clone(), ERROR),
+                        _ if self.preparing_any() => {
+                            ("Espera a que termine la preparación.".to_owned(), MUTED)
                         }
-                        let safe_retry =
-                            crate::crash::is_gpu(code) && self.profile != Profile::Safe;
-                        if safe_retry
-                            && ui
-                                .add_enabled(ready, primary_button("Reintentar en modo seguro"))
-                                .clicked()
-                        {
-                            self.profile = Profile::Safe;
-                            self.crash = None;
-                            self.launch();
+                        _ if self.exe.is_none() => {
+                            ("Primero elige el exe del juego.".to_owned(), MUTED)
                         }
-                    });
-                }
+                        Some((text, false)) if running => (text.clone(), MUTED),
+                        _ => (self.summary(), MUTED),
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(line).font(theme::regular(13.0)).color(color),
+                        )
+                        .truncate(),
+                    );
+                });
             });
         });
     }
 
-    fn display_card(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Pantalla").size(16.0).strong().color(TEXT));
-        ui.add_space(4.0);
-        ui.checkbox(
-            &mut self.fullscreen,
-            "Pantalla completa (en el juego, F11 o Alt+Enter la cambian)",
-        );
-        let screen = crate::display::screen();
-        let auto = crate::display::output_for(Some("auto"), screen)
-            .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
-        let label = |value: &str| match value {
-            "auto" => format!("Automática ({auto})"),
-            "3840x2160" => "3840x2160 (la de la consola)".to_owned(),
-            "1280x720" | "1664x936" => format!("{value} (experimental)"),
-            other => other.to_owned(),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Resolución").color(TEXT));
-            egui::ComboBox::from_id_salt("resolucion")
-                .selected_text(label(&self.resolution))
-                .width(240.0)
-                .show_ui(ui, |ui| {
-                    for value in [
-                        "auto",
-                        "1280x720",
-                        "1664x936",
-                        "1920x1080",
-                        "2560x1440",
-                        "3840x2160",
-                    ] {
-                        ui.selectable_value(&mut self.resolution, value.to_owned(), label(value));
-                    }
-                });
-        });
-        let screen = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
-        ui.label(
-            RichText::new(format!(
-                "Tu pantalla: {screen}. El juego dibuja a 2/3 de la resolución elegida: \
-                 menos resolución, más FPS."
-            ))
-            .color(MUTED),
-        );
-    }
-
-    fn prepare_card(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            RichText::new("Preparar el juego")
-                .size(16.0)
-                .strong()
-                .color(TEXT),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(
-                "Traduce todos los shaders y crea los pipelines que ya usaste, para que la \
-                 carga no se atasque. Una vez al instalar o actualizar Hyper30X o el driver \
-                 de la GPU: unos minutos.",
-            )
-            .color(MUTED),
-        );
-        ui.add_space(6.0);
-        let can =
-            matches!(self.title, Some(Ok(_))) && self.preparing.is_none() && self.game.is_none();
-        let text = if self.preparing.is_some() {
-            "Preparando…"
-        } else {
-            "Preparar shaders"
-        };
-        if ui.add_enabled(can, secondary_button(text)).clicked() {
-            self.prepare();
-        }
-    }
-
     fn keys(&mut self, ui: &mut egui::Ui) {
-        title(
+        theme::header(
             ui,
             "Teclas",
-            "Las de GTA V en PC. Haz clic en una tecla y pulsa la nueva; para un botón del ratón, \
-             haz clic con él sobre la tecla. Clic derecho: vuelve a la de GTA V.",
+            "Las de GTA V en PC. Haz clic en una tecla y pulsa la nueva; para un botón del \
+             ratón, haz clic con él sobre la tecla. Clic derecho: vuelve a la de GTA V.",
         );
         let clashes = self.bindings.clashes();
         let clash_with = |id: &str| -> Vec<&'static str> {
@@ -874,12 +1074,12 @@ impl Launcher {
                 .iter()
                 .filter(|(a, _)| a.group == group)
                 .collect();
-            card(ui, |ui| {
-                ui.label(RichText::new(group.label()).size(16.0).strong().color(TEXT));
-                ui.add_space(6.0);
+            theme::section(ui, group.label(), |ui| {
+                ui.add_space(10.0);
                 egui::Grid::new(group.label())
                     .num_columns(3)
-                    .spacing([28.0, 6.0])
+                    .spacing([24.0, 6.0])
+                    .min_col_width(220.0)
                     .show(ui, |ui| {
                         for (action, key) in rows {
                             ui.label(RichText::new(action.label).color(TEXT));
@@ -888,45 +1088,51 @@ impl Launcher {
                             if others.is_empty() {
                                 ui.label("");
                             } else {
-                                ui.label(RichText::new("⚠").color(WARNING))
-                                    .on_hover_text(format!(
-                                        "La misma tecla que: {}",
-                                        others.join(", ")
-                                    ));
+                                ui.label(
+                                    RichText::new("Repetida")
+                                        .font(theme::regular(12.5))
+                                        .color(WARNING),
+                                )
+                                .on_hover_text(format!(
+                                    "La misma tecla que: {}",
+                                    others.join(", ")
+                                ));
                             }
                             ui.end_row();
                         }
                     });
+                ui.add_space(10.0);
             });
         }
-        card(ui, |ui| {
-            ui.label(RichText::new("Ratón").size(16.0).strong().color(TEXT));
-            ui.add_space(6.0);
-            ui.add(
-                egui::Slider::new(&mut self.sensitivity, 0.2..=4.0)
-                    .step_by(0.05)
-                    .text("Sensibilidad"),
-            );
-            ui.checkbox(&mut self.invert_y, "Invertir el eje vertical");
+        theme::section(ui, "Ratón", |ui| {
+            theme::row(ui, true, "Sensibilidad", None, |ui| {
+                ui.add(egui::Slider::new(&mut self.sensitivity, 0.2..=4.0).step_by(0.05));
+            });
+            theme::row(ui, false, "Invertir el eje vertical", None, |ui| {
+                theme::switch(ui, &mut self.invert_y);
+            });
         });
-        ui.add_space(8.0);
+        ui.add_space(16.0);
         ui.horizontal(|ui| {
-            if self.listening.is_some() && ui.add(secondary_button("Cancelar")).clicked() {
-                self.listening = None;
-            }
             if ui
-                .add_enabled(self.unsaved(), primary_button("Guardar"))
+                .add_enabled(self.unsaved(), theme::primary("Guardar", vec2(110.0, 34.0)))
                 .clicked()
             {
                 self.save();
             }
-            if ui.add(secondary_button("↺  Teclas de GTA V")).clicked() {
+            if ui
+                .add(theme::secondary("Volver a las de GTA V"))
+                .clicked()
+            {
                 self.bindings = Bindings::default();
                 self.tell("Teclas de GTA V restauradas (falta guardar).", false);
             }
+            if self.listening.is_some() && ui.add(theme::secondary("Cancelar")).clicked() {
+                self.listening = None;
+            }
         });
         for warning in &self.warnings {
-            ui.label(RichText::new(format!("⚠ {warning}")).color(WARNING));
+            ui.label(RichText::new(warning).color(WARNING));
         }
     }
 
@@ -936,14 +1142,19 @@ impl Launcher {
             .as_ref()
             .is_some_and(|l| l.action == action.id);
         let text = if listening {
-            RichText::new("Pulsa una tecla…").color(BACKGROUND).strong()
+            RichText::new("Pulsa una tecla…")
+                .font(theme::semibold(13.5))
+                .color(egui::Color32::WHITE)
         } else {
-            RichText::new(key_label(key)).color(if key == action.default { TEXT } else { ACCENT })
+            RichText::new(key_label(key))
+                .font(theme::regular(13.5))
+                .color(if key == action.default { TEXT } else { ACCENT })
         };
         let button = egui::Button::new(text)
-            .min_size(vec2(190.0, 30.0))
-            .fill(if listening { ACCENT } else { CARD_HOVER })
-            .corner_radius(8);
+            .min_size(vec2(180.0, 28.0))
+            .fill(if listening { ACCENT } else { RAISED })
+            .stroke(Stroke::new(1.0_f32,if listening { ACCENT } else { BORDER }))
+            .corner_radius(4);
         let response = ui.add(button).on_hover_text(format!(
             "De GTA V: {}. Clic: cambiar · clic derecho: la de GTA V",
             key_label(action.default)
@@ -971,42 +1182,106 @@ impl Launcher {
     }
 
     fn releases(&mut self, ui: &mut egui::Ui) {
-        title(ui, "Versiones", "Qué trae cada versión de Hyper30X.");
+        theme::header(ui, "Versiones", "Lo que trae cada versión de Hyper30X.");
         for (i, release) in RELEASES.iter().enumerate() {
-            card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("v{}", release.version))
-                            .size(20.0)
-                            .strong()
-                            .color(ACCENT),
-                    );
-                    ui.label(RichText::new(release.title).size(18.0).strong().color(TEXT));
-                    if i == 0 {
+            ui.add_space(14.0);
+            egui::Frame::new()
+                .fill(PANEL)
+                .stroke(Stroke::new(1.0_f32,BORDER))
+                .corner_radius(6)
+                .inner_margin(egui::Margin::symmetric(20, 14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("  INSTALADA  ")
-                                .color(BACKGROUND)
-                                .background_color(OK)
-                                .strong(),
+                            RichText::new(release.version)
+                                .font(theme::semibold(15.0))
+                                .color(if i == 0 { ACCENT } else { MUTED }),
                         );
+                        ui.label(
+                            RichText::new(release.title)
+                                .font(theme::semibold(15.0))
+                                .color(TEXT),
+                        );
+                        if i == 0 {
+                            egui::Frame::new()
+                                .stroke(Stroke::new(1.0_f32,OK))
+                                .corner_radius(9)
+                                .inner_margin(egui::Margin::symmetric(8, 1))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("Instalada")
+                                            .font(theme::semibold(11.5))
+                                            .color(OK),
+                                    );
+                                });
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(release.date)
+                                    .font(theme::regular(12.5))
+                                    .color(SUBTLE),
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+                    for note in release.notes {
+                        ui.horizontal(|ui| {
+                            let (dot, _) =
+                                ui.allocate_exact_size(vec2(10.0, 18.0), egui::Sense::hover());
+                            ui.painter().circle_filled(dot.center(), 2.0, MUTED);
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(*note)
+                                        .font(theme::regular(13.5))
+                                        .color(TEXT),
+                                );
+                            });
+                        });
                     }
                 });
-                ui.label(RichText::new(release.date).color(MUTED));
-                ui.add_space(4.0);
-                for note in release.notes {
-                    ui.label(RichText::new(format!("•  {note}")).color(TEXT));
-                }
-            });
         }
     }
 
     fn settings(&mut self, ui: &mut egui::Ui) {
-        title(ui, "Ajustes", "Dónde guarda Hyper30X lo que necesita.");
+        theme::header(ui, "Ajustes", "Cómo se abre Hyper30X y dónde guarda lo que necesita.");
+        let mut open_big = false;
+        theme::section(ui, "Lanzador", |ui| {
+            let mut start_big = self.start_big;
+            theme::row(
+                ui,
+                true,
+                "Abrir en Big Picture",
+                Some("A pantalla completa, para jugar con mando; el juego arranca sin consola."),
+                |ui| {
+                    theme::switch(ui, &mut start_big);
+                },
+            );
+            if start_big != self.start_big {
+                self.start_big = start_big;
+                self.save();
+            }
+            theme::row(
+                ui,
+                false,
+                "Big Picture",
+                Some("Ahora, sin cambiar cómo se abre."),
+                |ui| {
+                    if ui.add(theme::secondary("Abrir")).clicked() {
+                        open_big = true;
+                    }
+                },
+            );
+        });
+        if open_big {
+            let ctx = ui.ctx().clone();
+            self.set_mode(Mode::BigPicture, &ctx);
+        }
         let rows = [
             (
                 "Archivo de ajustes",
                 self.settings_file.clone(),
-                "Teclas, ratón y perfil.",
+                "Teclas, ratón, perfil y pantalla.",
             ),
             (
                 "Caché",
@@ -1016,54 +1291,82 @@ impl Launcher {
             (
                 "Partidas",
                 Some(self.data_dir.clone()),
-                "Partidas guardadas y crashes.log. No la borres.",
+                "Partidas guardadas, crashes.log y el registro de la última partida. No la \
+                 borres.",
             ),
         ];
-        for (name, path, note) in rows {
-            card(ui, |ui| {
-                ui.label(RichText::new(name).size(16.0).strong().color(TEXT));
-                match &path {
-                    Some(path) => {
-                        ui.label(RichText::new(path.display().to_string()).color(ACCENT));
-                        ui.label(RichText::new(note).color(MUTED));
-                        let folder = if path.extension().is_some() {
-                            path.parent().map(PathBuf::from)
-                        } else {
-                            Some(path.clone())
-                        };
-                        if let Some(folder) = folder
-                            && ui.add(secondary_button("Abrir carpeta")).clicked()
-                        {
-                            let _ = std::fs::create_dir_all(&folder);
-                            if let Err(e) =
-                                std::process::Command::new("explorer").arg(&folder).spawn()
-                            {
-                                self.tell(format!("No pude abrir {}: {e}", folder.display()), true);
-                            }
+        let mut failed = None;
+        theme::section(ui, "Carpetas", |ui| {
+            for (i, (name, path, note)) in rows.iter().enumerate() {
+                let detail = match path {
+                    Some(path) => format!("{}\n{note}", path.display()),
+                    None => "(sin carpeta de usuario)".to_owned(),
+                };
+                let folder = path.as_ref().and_then(|p| {
+                    if p.extension().is_some() {
+                        p.parent().map(PathBuf::from)
+                    } else {
+                        Some(p.clone())
+                    }
+                });
+                theme::row(ui, i == 0, name, Some(&detail), |ui| {
+                    if let Some(folder) = folder
+                        && ui.add(theme::secondary("Abrir carpeta")).clicked()
+                    {
+                        let _ = std::fs::create_dir_all(&folder);
+                        if let Err(e) = Command::new("explorer").arg(&folder).spawn() {
+                            failed = Some(format!("No pude abrir {}: {e}", folder.display()));
                         }
                     }
-                    None => {
-                        ui.label(RichText::new("(sin carpeta de usuario)").color(WARNING));
-                    }
-                }
-            });
+                });
+            }
+        });
+        if let Some(why) = failed {
+            self.tell(why, true);
         }
-        card(ui, |ui| {
-            ui.label(
-                RichText::new("Para otro disco")
-                    .size(16.0)
-                    .strong()
-                    .color(TEXT),
-            );
+        theme::section(ui, "Para otro disco", |ui| {
+            ui.add_space(9.0);
             ui.label(
                 RichText::new(
-                    "Pon cache_dir y data_dir en [paths] del archivo de ajustes \
-                     (ver hyper30x.example.toml) y vuelve a abrir Hyper30X.",
+                    "Pon cache_dir y data_dir en [paths] del archivo de ajustes (ver \
+                     hyper30x.example.toml) y vuelve a abrir Hyper30X.",
                 )
+                .font(theme::regular(13.5))
                 .color(MUTED),
             );
+            ui.add_space(9.0);
         });
     }
+}
+
+fn profile_label(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Fast => "Rápido",
+        Profile::Ultra => "Ultra",
+        Profile::Safe => "Seguro",
+    }
+}
+
+fn profile_detail(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Fast => "Las mejoras de velocidad medidas. El recomendado.",
+        Profile::Ultra => "El rápido y los parches del renderizador: más FPS, en pruebas.",
+        Profile::Safe => "Sin las vías más nuevas: si ves fallos gráficos o cuelgues.",
+    }
+}
+
+fn resolution_label(value: &str, auto: &str) -> String {
+    match value {
+        "auto" => format!("Automática ({auto})"),
+        "3840x2160" => "3840x2160 (la de la consola)".to_owned(),
+        "1280x720" | "1664x936" => format!("{value} (experimental)"),
+        other => other.to_owned(),
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
 /// Whether a game started from here runs in the low-memory mode, as its own
@@ -1075,8 +1378,8 @@ fn saves_memory(memory: Option<u64>) -> bool {
 
 /// Starts `Hyper30X.exe` again with what `args` adds, in a console of its
 /// own titled Hyper30X (its log, and Enter to close it at the end).
-fn in_console(args: impl FnOnce(&mut std::process::Command)) -> std::io::Result<Child> {
-    let mut command = std::process::Command::new(std::env::current_exe()?);
+fn in_console(args: impl FnOnce(&mut Command)) -> std::io::Result<Child> {
+    let mut command = Command::new(std::env::current_exe()?);
     args(&mut command);
     #[cfg(windows)]
     {
@@ -1087,110 +1390,90 @@ fn in_console(args: impl FnOnce(&mut std::process::Command)) -> std::io::Result<
     command.spawn()
 }
 
-/// The dark theme with the logo's colours.
-fn style(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = BACKGROUND;
-    visuals.window_fill = CARD;
-    visuals.extreme_bg_color = Color32::from_rgb(0x08, 0x0C, 0x16);
-    visuals.selection.bg_fill = VIOLET;
-    visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.hyperlink_color = ACCENT;
-    visuals.widgets.inactive.weak_bg_fill = CARD_HOVER;
-    visuals.widgets.inactive.bg_fill = CARD_HOVER;
-    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x2A, 0x36, 0x5A);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x2A, 0x36, 0x5A);
-    visuals.widgets.active.weak_bg_fill = VIOLET;
-    // Outlines, so radio buttons and boxes show on the cards.
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0x46, 0x55, 0x80));
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    for widget in [
-        &mut visuals.widgets.noninteractive,
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.hovered,
-        &mut visuals.widgets.active,
-    ] {
-        widget.corner_radius = CornerRadius::same(8);
+/// Starts `Hyper30X.exe` again with what `args` adds, without a console
+/// (`HYPER30X_SIN_CONSOLA=1`): what it prints goes to `log`, written anew,
+/// and it ends by itself. It may take the foreground.
+fn hidden_run(args: impl FnOnce(&mut Command), log: &Path) -> std::io::Result<Child> {
+    let mut command = Command::new(std::env::current_exe()?);
+    args(&mut command);
+    if let Some(folder) = log.parent() {
+        std::fs::create_dir_all(folder)?;
     }
-    ctx.set_visuals_of(egui::Theme::Dark, visuals);
-    ctx.style_mut(|style| {
-        style.spacing.item_spacing = vec2(10.0, 8.0);
-        style.spacing.button_padding = vec2(14.0, 6.0);
-        style.spacing.slider_width = 260.0;
-        style
-            .text_styles
-            .iter_mut()
-            .for_each(|(_, font)| font.size += 1.5);
-    });
-}
-
-fn title(ui: &mut egui::Ui, heading: &str, subtitle: &str) {
-    ui.label(RichText::new(heading).size(30.0).strong().color(TEXT));
-    ui.label(RichText::new(subtitle).color(MUTED));
-    ui.add_space(14.0);
-}
-
-fn card(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
-        .fill(CARD)
-        .corner_radius(14)
-        .inner_margin(18.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            body(ui);
-        });
-    ui.add_space(12.0);
-}
-
-fn primary_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text).strong().color(BACKGROUND))
-        .fill(ACCENT)
-        .min_size(vec2(150.0, 36.0))
-        .corner_radius(10)
-}
-
-fn secondary_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text).color(TEXT))
-        .fill(CARD_HOVER)
-        .min_size(vec2(150.0, 36.0))
-        .corner_radius(10)
-}
-
-/// Draws the logo in a `size` square at the cursor.
-fn draw_logo(ui: &mut egui::Ui, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let scale = size / 256.0;
-    let at = |(x, y): (f32, f32)| Pos2::new(rect.left() + x * scale, rect.top() + y * scale);
-    let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
-    let painter = ui.painter();
-    // The ring: a fan with the gradient on its corners.
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(at((128.0, 128.0)), rgb(logo::ring(128.0, 128.0)));
-    for &(x, y) in logo::OUTER {
-        mesh.colored_vertex(at((x, y)), rgb(logo::ring(x, y)));
+    let file = std::fs::File::create(log)?;
+    command
+        .env("HYPER30X_SIN_CONSOLA", "1")
+        .stdin(Stdio::null())
+        .stdout(file.try_clone()?)
+        .stderr(file);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    let n = logo::OUTER.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    let child = command.spawn()?;
+    #[cfg(windows)]
+    // SAFETY: a plain call naming the process just started.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id());
     }
-    painter.add(egui::Shape::mesh(mesh));
-    painter.add(egui::Shape::convex_polygon(
-        logo::INNER.iter().map(|&p| at(p)).collect(),
-        rgb(logo::DARK),
-        Stroke::NONE,
-    ));
-    for polygon in logo::GLYPH {
-        let mut mesh = egui::Mesh::default();
-        for &(x, y) in *polygon {
-            mesh.colored_vertex(at((x, y)), rgb(logo::light(y)));
+    Ok(child)
+}
+
+/// A visible top-level window of process `pid`, if it has one yet.
+#[cfg(windows)]
+fn game_window(pid: u32) -> Option<isize> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
+    };
+    use windows_sys::core::BOOL;
+    struct Search {
+        pid: u32,
+        found: HWND,
+    }
+    unsafe extern "system" fn each(window: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` is the `Search` below, alive during the walk.
+        let search = unsafe { &mut *(data as *mut Search) };
+        let mut owner = 0u32;
+        // SAFETY: plain queries of a window Windows handed us.
+        unsafe {
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == search.pid
+                && IsWindowVisible(window) != 0
+                && GetWindow(window, GW_OWNER).is_null()
+            {
+                search.found = window;
+                return 0;
+            }
         }
-        for i in 1..polygon.len() as u32 - 1 {
-            mesh.add_triangle(0, i, i + 1);
-        }
-        painter.add(egui::Shape::mesh(mesh));
+        1
     }
+    let mut search = Search {
+        pid,
+        found: std::ptr::null_mut(),
+    };
+    // SAFETY: the callback only reads and writes `search`, which outlives
+    // the walk.
+    unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
+    (!search.found.is_null()).then_some(search.found as isize)
 }
+
+#[cfg(not(windows))]
+fn game_window(_pid: u32) -> Option<isize> {
+    None
+}
+
+/// Puts `window` in front, with the keyboard's focus.
+#[cfg(windows)]
+fn bring_to_front(window: isize) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    // SAFETY: a plain call; a window that is gone makes it fail, no more.
+    unsafe { SetForegroundWindow(window as windows_sys::Win32::Foundation::HWND) };
+}
+
+#[cfg(not(windows))]
+fn bring_to_front(_window: isize) {}
 
 fn is_mouse(key: u8) -> bool {
     key <= keys::vk::MOUSE_X2 && key != 0x03
@@ -1227,4 +1510,25 @@ fn key_label(key: u8) -> String {
         }
     }
     label
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_resolution_has_a_label_and_auto_names_its_size() {
+        assert_eq!(resolution_label("auto", "1920x1080"), "Automática (1920x1080)");
+        for value in RESOLUTIONS {
+            assert!(!resolution_label(value, "x").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_path_shows_its_file_name() {
+        assert_eq!(
+            file_name(Path::new(r"D:\juego\game_scarlett_master.exe")),
+            "game_scarlett_master.exe"
+        );
+    }
 }

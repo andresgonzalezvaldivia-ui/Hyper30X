@@ -86,6 +86,76 @@ pub fn mark_prepared(cache_dir: &Path) -> std::io::Result<()> {
     std::fs::write(prepared_marker(cache_dir), format!("{}\n", build_id()))
 }
 
+/// The file a running `prepare` names its process in, in the cache.
+pub fn preparing_marker(cache_dir: &Path) -> PathBuf {
+    cache_dir.join("hyper30x-preparando.txt")
+}
+
+/// Held while `prepare` runs: its process named in the cache, so that a
+/// launcher, also one opened later (Big Picture prepares without a console,
+/// and a closed launcher leaves it running), waits for it before the game
+/// starts on the same cache. Let go, the file goes.
+pub struct Preparing(PathBuf);
+
+impl Preparing {
+    pub fn start(cache_dir: &Path) -> Option<Self> {
+        std::fs::create_dir_all(cache_dir).ok()?;
+        let path = preparing_marker(cache_dir);
+        std::fs::write(&path, format!("{}\n", std::process::id())).ok()?;
+        Some(Preparing(path))
+    }
+}
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The process of a `prepare` running now, other than this one: the marker
+/// names a Hyper30X process still running (a marker left by one that was
+/// stopped names none).
+pub fn preparing_elsewhere(cache_dir: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(preparing_marker(cache_dir)).ok()?;
+    let pid: u32 = text.trim().parse().ok()?;
+    (pid != std::process::id() && is_hyper30x(pid)).then_some(pid)
+}
+
+/// Whether process `pid` runs, and runs `Hyper30X.exe`.
+#[cfg(windows)]
+fn is_hyper30x(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    // SAFETY: plain queries of a process handle we open and close here.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(process, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        let mut name = [0u16; 1024];
+        let mut len = name.len() as u32;
+        let named =
+            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, name.as_mut_ptr(), &mut len)
+                != 0;
+        CloseHandle(process);
+        alive
+            && named
+            && String::from_utf16_lossy(&name[..len as usize])
+                .to_lowercase()
+                .ends_with("hyper30x.exe")
+    }
+}
+
+#[cfg(not(windows))]
+fn is_hyper30x(_pid: u32) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +168,24 @@ mod tests {
         assert!(prepared(dir.path()));
         std::fs::write(prepared_marker(dir.path()), "0.0.0 1\n").unwrap();
         assert!(!prepared(dir.path()), "another build's marker");
+    }
+
+    #[test]
+    fn a_running_preparation_names_itself_and_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(preparing_elsewhere(dir.path()), None);
+        {
+            let _running = Preparing::start(dir.path()).unwrap();
+            assert!(preparing_marker(dir.path()).is_file());
+            // This process itself does not count as another preparation.
+            assert_eq!(preparing_elsewhere(dir.path()), None);
+        }
+        assert!(!preparing_marker(dir.path()).exists());
+        // A marker that names no running Hyper30X counts for nothing.
+        std::fs::write(preparing_marker(dir.path()), "4294967294\n").unwrap();
+        assert_eq!(preparing_elsewhere(dir.path()), None);
+        std::fs::write(preparing_marker(dir.path()), "no\n").unwrap();
+        assert_eq!(preparing_elsewhere(dir.path()), None);
     }
 
     #[test]

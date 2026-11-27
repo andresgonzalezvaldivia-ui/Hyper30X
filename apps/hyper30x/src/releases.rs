@@ -10,6 +10,19 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.6.0",
+        date: "2026-11-27",
+        title: "Big Picture y lanzador nuevo",
+        notes: &[
+            "Big Picture: el lanzador a pantalla completa para jugar con mando (A elige, B vuelve), con animación de entrada. Se abre así por defecto; Ajustes lo cambia.",
+            "Al pulsar Jugar en Big Picture: «Iniciando juego…», «Entrando…» cuando sale la ventana del juego, y el juego. Arranca sin consola; su registro queda en ultima-partida.log junto a crashes.log.",
+            "Al terminar el juego, Big Picture vuelve al frente con lo que pasó, y si se cerró, con el informe y el reintento en modo seguro.",
+            "Ventana de escritorio rediseñada: más sobria, con la letra de Windows (Segoe UI), interruptores y secciones.",
+            "Hyper30X.exe --big-picture o --escritorio abre esa cara sin mirar los ajustes.",
+            "Mientras se prepara el juego, también desde otra ventana o una que se cerró, no deja jugar: jugar con la caché a medio escribir cerró el juego al arrancar (0xC0000005).",
+        ],
+    },
+    Release {
         version: "0.5.1",
         date: "2026-11-27",
         title: "Ya no se cierra al empezar la partida",
