@@ -13,6 +13,31 @@ proceso crece de unos 10 a 17-18 GB en pocos segundos. El código de salida es
 0x887A0005 (dispositivo eliminado) y el motivo que da Direct3D es 0x887A0007,
 `DXGI_ERROR_DEVICE_RESET`.
 
+## Lo que lo arregla (0.5.1)
+
+El modo de poca memoria, que el lanzador enciende solo con menos de 64 GB de
+RAM (`LOW_MEMORY` en `apps/hyper30x/src/profile.rs`):
+
+| Interruptor | Qué hace |
+|---|---|
+| `HYPER30X_RESIDENCY=1` | los presupuestos del fork afinado en PCs de 32 GB (codec-d/cool_fox): con poca RAM libre suelta la memoria ociosa y frena la precarga de texturas |
+| `HYPER30X_BURY_LAG=4` | una lista que ya corrió se recicla 4 envíos después, no 64 |
+| `HYPER30X_LATE_WAIT_LISTS=64` | 64 listas en el aire como mucho, no 256 |
+| `HYPER30X_WINDOW_KB=256` y `HYPER30X_WINDOW_TAILS=1` | las ventanas de la memoria del juego que lee la GPU, en trozos de 256 KiB desde lo que se lee y no de 4 MiB enteros |
+
+Con los cinco, el perfil rápido a 1920x1080 pasó del inicio de la partida y
+jugó tres minutos (de 2.000 a 4.400 draws por frame) hasta que se cerró la
+ventana a mano, donde con los ajustes de la base se caía la GPU en segundos
+todas las veces. Va lento (de 0,5 a 20 fps al empezar), con 22 GB privados y
+1,4-3 GB de RAM libres: falta ver cuáles de los cinco hacen falta y bajar el
+resto. Solo `HYPER30X_RESIDENCY=1` no basta: se cerró a los 377 s.
+
+Lo que crece de golpe al empezar la partida, en 7 s (registro de memoria de
+la versión con diagnósticos, cada 5 s): unas 350-500 listas de comandos
+nuevas, con 1.100-1.700 vivas a la vez (unos 6,5 MB de memoria privada cada
+una al crearlas), y unos 4.000 buffers compartidos con la GPU (2,8 GB),
+la mayoría ventanas de 4 MiB de la memoria del juego.
+
 ## Lo que se sabe
 
 - **Windows reinició la GPU por un TDR que no fue nuestro.** Con la capa de
@@ -24,9 +49,11 @@ proceso crece de unos 10 a 17-18 GB en pocos segundos. El código de salida es
 - **Ninguna lista nuestra estaba en la GPU**: las migas de pan de DRED vienen
   vacías y no hay dirección de fallo de página. El hilo que envía estaba
   preparando el siguiente envío (26-47 listas) o entre dos envíos.
-- **No es falta de memoria.** La capa de depuración dice además «Kernel memory
-  failure», pero en la prueba con el perfil Series S quedaban 4,6-6,4 GB de RAM
-  disponibles al cerrarse; la memoria de vídeo nunca pasó de 6,3 de 15,5 GB.
+- **No es que se acabe la RAM, sino el golpe de memoria.** La capa de
+  depuración dice además «Kernel memory failure», y en la prueba con el perfil
+  Series S quedaban 4,6-6,4 GB de RAM disponibles al cerrarse (con el modo de
+  poca memoria jugó con solo 1,4-3 GB libres); la memoria de vídeo nunca pasó
+  de 6,3 de 15,5 GB.
 - Windows no apunta un evento 4101 (TDR del adaptador entero) ni un
   LiveKernelEvent: fue un reinicio de un motor de la GPU.
 - El mismo PC se apagó de golpe cuatro veces: el 2026-11-24, dos el
@@ -54,16 +81,21 @@ proceso crece de unos 10 a 17-18 GB en pocos segundos. El código de salida es
 | Perfil Series S, 64 listas en vuelo (`HYPER30X_LATE_WAIT_LISTS=64`), sin listas ociosas (`HYPER30X_LIST_POOL=0`) | aguanta unos 20 s de partida y se cierra a los 532 s, con 5-6 GB de RAM libres |
 | El usuario: perfil seguro, 3840x2160, pantalla completa | se cierra igual |
 | Rápido a 1920x1080 con Wallpaper Engine en pausa (usaba el decodificador de vídeo de la GPU al 48 %) | se cierra a los 275 s |
+| El usuario, juego preparado: rápido, 3840x2160, Series S, más de 30 fps y trazado de rayos | se cierra a los 488 s, tras pasar de 10,7 a 18 GB en 10 s |
+| Rápido a 1920x1080 con `HYPER30X_RESIDENCY=1` | se cierra a los 377 s |
+| Rápido a 1920x1080 con el modo de poca memoria entero (los cinco interruptores) | **juega tres minutos** desde los 254 s, hasta que se cierra la ventana a mano |
 
-No lo cambian la resolución, los hilos de pipelines, el perfil, nuestras colas
-aparte de la de dibujo, la memoria ni el fondo animado. La planificación de GPU
+Antes del modo de poca memoria no lo cambiaban la resolución, los hilos de
+pipelines, el perfil, nuestras colas aparte de la de dibujo ni el fondo
+animado. La planificación de GPU
 por hardware (HAGS) está apagada en esta tarjeta (el driver no la admite) y la
 grabación de AMD (Instant Replay) también; DirectStorage se emula en la CPU.
 
-## Qué probar después
+## Si vuelve a pasar
 
-Lo que queda está fuera del emulador, en el sistema; lo decide el dueño del
-PC. Los dos primeros son valores del registro de Windows: cada comando pide
+Si con el modo de poca memoria la GPU se vuelve a caer, lo que queda está
+fuera del emulador, en el sistema; lo decide el dueño del PC. Los dos
+primeros son valores del registro de Windows: cada comando pide
 el permiso de administrador él solo (Windows pregunta si permites los
 cambios), y hace falta reiniciar después de aplicarlos y después de
 deshacerlos. Una PowerShell normal no puede guardarlos: da el error «No se

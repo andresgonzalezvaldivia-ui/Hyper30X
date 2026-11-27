@@ -151,6 +151,68 @@ pub fn low_memory(memory: Option<u64>) -> bool {
     memory.is_some_and(|bytes| bytes < LESS_THAN_64_GB)
 }
 
+/// The low-memory mode, with less than 64 GB: the savings with which the
+/// game got through the start of play on an RX 6950 XT with 32 GB, where
+/// with the base's settings the GPU was reset within seconds every time
+/// (docs/cierre-al-empezar.md). The budgets of the fork tuned on 32 GB PCs
+/// (codec-d/cool_fox: idle memory let go under pressure), lists that have
+/// run reset 4 submissions later instead of 64, at most 64 lists in the air
+/// instead of 256, and windows of title memory cut on a 256 KiB grid from
+/// the first byte read instead of whole 4 MiB cells.
+pub const LOW_MEMORY: &[(&str, &str)] = &[
+    ("HYPER30X_RESIDENCY", "1"),
+    ("HYPER30X_BURY_LAG", "4"),
+    ("HYPER30X_LATE_WAIT_LISTS", "64"),
+    ("HYPER30X_WINDOW_KB", "256"),
+    ("HYPER30X_WINDOW_TAILS", "1"),
+];
+
+/// Whether the low-memory mode is on: with less than 64 GB, unless
+/// `HYPER30X_POCA_MEMORIA` (`asked`) is `0` (off) or `1` (on whatever the
+/// memory).
+pub fn saves_memory(memory: Option<u64>, asked: Option<&str>) -> bool {
+    match asked.map(str::trim) {
+        Some("0") => false,
+        Some("1") => true,
+        _ => low_memory(memory),
+    }
+}
+
+/// If `on`, sets each switch of [`LOW_MEMORY`] that `is_set` says the user
+/// has not set, through `set`; the ones set.
+pub fn apply_low_memory_with(
+    on: bool,
+    is_set: impl Fn(&str) -> bool,
+    mut set: impl FnMut(&str, &str),
+) -> Vec<&'static str> {
+    let mut done = Vec::new();
+    if on {
+        for &(name, value) in LOW_MEMORY {
+            if !is_set(name) {
+                set(name, value);
+                done.push(name);
+            }
+        }
+    }
+    done
+}
+
+/// [`apply_low_memory_with`] on the process environment, for a PC with
+/// `memory` bytes.
+///
+/// # Safety
+///
+/// Changes the process environment: call it while no other thread runs.
+pub unsafe fn apply_low_memory(memory: Option<u64>) -> Vec<&'static str> {
+    let asked = std::env::var("HYPER30X_POCA_MEMORIA").ok();
+    apply_low_memory_with(
+        saves_memory(memory, asked.as_deref()),
+        |name| std::env::var_os(name).is_some(),
+        // SAFETY: the caller guarantees no other thread runs.
+        |name, value| unsafe { std::env::set_var(name, value) },
+    )
+}
+
 /// [`apply_with`] on the process environment.
 ///
 /// # Safety
@@ -235,12 +297,37 @@ mod tests {
     }
 
     #[test]
+    fn the_low_memory_mode_is_on_below_64_gb_unless_asked() {
+        assert!(saves_memory(Some(32 << 30), None));
+        assert!(saves_memory(Some(32 << 30), Some("auto")));
+        assert!(!saves_memory(Some(64 << 30), None));
+        assert!(!saves_memory(Some(32 << 30), Some("0")));
+        assert!(saves_memory(Some(64 << 30), Some(" 1 ")));
+        assert!(!saves_memory(None, None));
+    }
+
+    #[test]
+    fn the_low_memory_mode_keeps_the_users_switches() {
+        let mut written = Vec::new();
+        let set = apply_low_memory_with(
+            true,
+            |name| name == "HYPER30X_BURY_LAG",
+            |n, v| written.push((n.to_owned(), v.to_owned())),
+        );
+        assert_eq!(set.len(), LOW_MEMORY.len() - 1);
+        assert!(!set.contains(&"HYPER30X_BURY_LAG"));
+        assert!(written.contains(&("HYPER30X_WINDOW_KB".to_owned(), "256".to_owned())));
+        assert!(apply_low_memory_with(false, |_| false, |_, _| panic!("off")).is_empty());
+    }
+
+    #[test]
     fn no_switch_is_in_two_lists() {
         let all: Vec<_> = COMMON
             .iter()
             .chain(FAST)
             .chain(SAFE)
             .chain(ULTRA)
+            .chain(LOW_MEMORY)
             .map(|(n, _)| *n)
             .collect();
         for (i, n) in all.iter().enumerate() {

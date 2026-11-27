@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-26, versión 0.5.0)
+## Estado (2026-11-27, versión 0.5.1)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -39,11 +39,15 @@ Problemas conocidos:
 - Windows 10/11 x64.
 - CPU con AVX2 (Intel Haswell / AMD Zen o posterior).
 - GPU Direct3D 12 con shader model 6.6 y mesh shaders (NVIDIA RTX 20 o
-  posterior, AMD RX 6000 o posterior). En una RX 6950 XT el juego se cierra
-  al empezar la partida (0x887A0005) con cualquier ajuste probado: ver
-  [docs/cierre-al-empezar.md](docs/cierre-al-empezar.md).
-- 32 GB de RAM como mínimo (64 GB recomendados). Si `crashes.log` da el error
-  1455 de Windows, cierra otros programas o aumenta el archivo de paginación.
+  posterior, AMD RX 6000 o posterior).
+- 32 GB de RAM como mínimo (64 GB recomendados). Con menos de 64 GB el
+  emulador va solo en **modo de poca memoria** (recicla antes las listas de
+  comandos y copia de la memoria del juego solo lo que lee la GPU): sin él, en
+  una RX 6950 XT con 32 GB la GPU se caía al empezar la partida (0x887A0005);
+  ver [docs/cierre-al-empezar.md](docs/cierre-al-empezar.md).
+  `HYPER30X_POCA_MEMORIA=0` lo apaga y `=1` lo enciende con más memoria. Si
+  `crashes.log` da el error 1455 de Windows, cierra otros programas o aumenta
+  el archivo de paginación.
 - Rust (la versión fijada en `rust-toolchain.toml`) y las herramientas de
   compilación de MSVC para compilarlo.
 

@@ -10,6 +10,16 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.5.1",
+        date: "2026-11-27",
+        title: "Ya no se cierra al empezar la partida",
+        notes: &[
+            "Modo de poca memoria, solo con menos de 64 GB de RAM: recicla antes las listas de comandos y copia de la memoria del juego solo lo que lee la GPU.",
+            "Con él el juego pasa del inicio de la partida en una RX 6950 XT con 32 GB, donde antes la GPU se caía siempre (0x887A0005).",
+            "HYPER30X_POCA_MEMORIA=0 lo apaga; =1 lo enciende también con más memoria.",
+        ],
+    },
+    Release {
         version: "0.5.0",
         date: "2026-11-26",
         title: "Menos cierres y lanzador más completo",

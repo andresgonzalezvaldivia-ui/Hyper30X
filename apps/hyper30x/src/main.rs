@@ -227,7 +227,10 @@ fn main() -> Result<()> {
         )
     };
     // SAFETY: as above, still the only thread.
-    unsafe { profile::apply_extras(&config) };
+    unsafe {
+        profile::apply_extras(&config);
+        profile::apply_low_memory(system::memory());
+    }
     let own_console = console::open();
     let result = start(&applied, &chosen);
     if let Err(e) = &result {
@@ -356,8 +359,15 @@ fn show_config() -> Result<()> {
 fn prepare(exe: &std::path::Path) -> Result<()> {
     let folder = exe.parent().unwrap_or(std::path::Path::new("."));
     let archive = folder.join("shaders.rpf");
-    let source = if archive.is_file() { archive } else { folder.to_owned() };
-    println!("Hyper30X: 1/2 traduciendo todos los shaders de {}", source.display());
+    let source = if archive.is_file() {
+        archive
+    } else {
+        folder.to_owned()
+    };
+    println!(
+        "Hyper30X: 1/2 traduciendo todos los shaders de {}",
+        source.display()
+    );
     translate::precompile(vec![source], None, None)?;
     if let Ok(config) = hyper30x_core::Config::load() {
         let _ = system::mark_prepared(&config.cache_dir);
@@ -597,15 +607,26 @@ mod console {
             .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
         println!(
             " Pantalla {} · resolucion {size}",
-            if chosen.fullscreen { "completa" } else { "en ventana" }
+            if chosen.fullscreen {
+                "completa"
+            } else {
+                "en ventana"
+            }
         );
         if let Some(other) = &applied.unknown {
             println!(" Aviso    perfil \"{other}\" desconocido; uso el rapido");
         }
         if let Some(bytes) = crate::system::memory() {
             let gb = crate::system::gb(bytes);
-            if crate::profile::low_memory(Some(bytes)) {
-                println!(" Equipo   {gb} GB de RAM: el juego usa 30-46 GB, cierra otros programas");
+            let asked = std::env::var("HYPER30X_POCA_MEMORIA").ok();
+            if crate::profile::saves_memory(Some(bytes), asked.as_deref()) {
+                println!(
+                    " Equipo   {gb} GB de RAM: modo de poca memoria (HYPER30X_POCA_MEMORIA=0 lo apaga); cierra otros programas"
+                );
+            } else if crate::profile::low_memory(Some(bytes)) {
+                println!(
+                    " Equipo   {gb} GB de RAM: modo de poca memoria apagado; el juego usa 30-46 GB"
+                );
             } else {
                 println!(" Equipo   {gb} GB de RAM");
             }

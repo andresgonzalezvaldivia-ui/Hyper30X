@@ -313,6 +313,7 @@ impl Launcher {
             ("Juego", title),
             ("GPU", gpu),
             ("RAM", gb(self.memory)),
+            ("Modo de poca memoria", yes(saves_memory(self.memory))),
             ("Libre en el disco del sistema", gb(self.system_free)),
             ("Perfil", self.profile_name().to_owned()),
             ("Resolución", self.resolution.clone()),
@@ -656,11 +657,16 @@ impl Launcher {
                     enough,
                     if enough {
                         format!("Memoria: {gb} GB")
+                    } else if saves_memory(self.memory) {
+                        format!(
+                            "Memoria: {gb} GB. El emulador va en modo de poca memoria, pero el \
+                             juego llega a usar más de 20 GB: cierra el navegador, los lanzadores \
+                             de juegos y otros programas antes de jugar."
+                        )
                     } else {
                         format!(
-                            "Memoria: {gb} GB. Al empezar la partida el juego pide de golpe más \
-                             de 20 GB: cierra el navegador, los lanzadores de juegos y otros \
-                             programas antes de jugar."
+                            "Memoria: {gb} GB, con el modo de poca memoria apagado \
+                             (HYPER30X_POCA_MEMORIA=0): al empezar la partida la GPU puede caerse."
                         )
                     },
                 );
@@ -1058,6 +1064,13 @@ impl Launcher {
             );
         });
     }
+}
+
+/// Whether a game started from here runs in the low-memory mode, as its own
+/// process decides it ([`profile::saves_memory`]).
+fn saves_memory(memory: Option<u64>) -> bool {
+    let asked = std::env::var("HYPER30X_POCA_MEMORIA").ok();
+    profile::saves_memory(memory, asked.as_deref())
 }
 
 /// Starts `Hyper30X.exe` again with what `args` adds, in a console of its
