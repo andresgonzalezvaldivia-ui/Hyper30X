@@ -16,7 +16,13 @@
 
 mod big_picture;
 mod gamepad;
+mod setup;
 mod theme;
+
+/// Opens the setup (`setup`) and returns when its window is closed.
+pub fn run_setup() -> anyhow::Result<()> {
+    setup::run()
+}
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -163,6 +169,15 @@ struct Launcher {
     saved: Settings,
     /// What could not be read from the settings.
     warnings: Vec<String>,
+    /// The programs closed when the game starts (`[lanzador].cerrar_al_jugar`).
+    close_list: Vec<String>,
+    /// Closing them, while it lasts.
+    closing: Option<std::thread::JoinHandle<crate::programs::Closed>>,
+    /// The wallpapers stopped for the game, to play again after it.
+    stopped: Vec<PathBuf>,
+    /// AMD Fluid Motion Frames, read apart (an AMD GPU only).
+    afmf: Option<crate::amd::Afmf>,
+    afmf_reading: Option<std::sync::mpsc::Receiver<crate::amd::Afmf>>,
 }
 
 impl Launcher {
@@ -238,10 +253,94 @@ impl Launcher {
                 motion_blur: false,
             },
             warnings,
+            close_list: config.close_while_playing.clone(),
+            closing: None,
+            stopped: Vec::new(),
+            afmf: None,
+            afmf_reading: None,
         };
         launcher.saved = launcher.current();
         launcher.title = launcher.exe.as_deref().map(crate::title::check);
+        if launcher.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
+            let (send, receive) = std::sync::mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = send.send(crate::amd::afmf());
+                ctx.request_repaint();
+            });
+            launcher.afmf_reading = Some(receive);
+        }
         launcher
+    }
+
+    /// Takes AMD Fluid Motion Frames once read.
+    fn poll_afmf(&mut self) {
+        if let Some(receive) = &self.afmf_reading
+            && let Ok(afmf) = receive.try_recv()
+        {
+            self.afmf = Some(afmf);
+            self.afmf_reading = None;
+        }
+    }
+
+    /// Closes the programs chosen in the setup, apart, as the game starts.
+    fn close_programs(&mut self) {
+        if self.close_list.is_empty() || self.closing.is_some() {
+            return;
+        }
+        let list = self.close_list.clone();
+        self.closing = Some(std::thread::spawn(move || crate::programs::close(&list)));
+    }
+
+    /// Once they are closed: what was, and what stays.
+    fn poll_closing(&mut self) {
+        if !self.closing.as_ref().is_some_and(|c| c.is_finished()) {
+            return;
+        }
+        let Some(Ok(closed)) = self.closing.take().map(|c| c.join()) else {
+            return;
+        };
+        self.stopped.extend(closed.stopped);
+        let mut parts = Vec::new();
+        if !closed.closed.is_empty() {
+            parts.push(format!("Cerrado para jugar: {}.", closed.closed.join(", ")));
+        }
+        if !closed.left.is_empty() {
+            parts.push(format!("Siguen abiertos: {}.", closed.left.join(", ")));
+        }
+        if !parts.is_empty() && !self.status.as_ref().is_some_and(|(_, failed)| *failed) {
+            self.tell(parts.join(" "), false);
+        }
+    }
+
+    /// The game is over: the wallpapers stopped for it play again.
+    fn after_game(&mut self) {
+        if let Some(closing) = self.closing.take() {
+            // Still closing: they play again once that is done.
+            std::thread::spawn(move || {
+                if let Ok(closed) = closing.join() {
+                    crate::programs::resume(&closed.stopped);
+                }
+            });
+        }
+        crate::programs::resume(&std::mem::take(&mut self.stopped));
+    }
+
+    /// Opens the setup (a copy named `Hyper30X Setup.exe` beside this one,
+    /// else this exe with `--setup`).
+    fn open_setup(&mut self) {
+        let started = std::env::current_exe().and_then(|exe| {
+            let copy = exe.with_file_name("Hyper30X Setup.exe");
+            if copy.is_file() {
+                Command::new(copy).spawn()
+            } else {
+                Command::new(exe).arg("--setup").spawn()
+            }
+        });
+        match started {
+            Ok(_) => self.tell("Abriendo el setup.", false),
+            Err(e) => self.tell(format!("No pude abrir el setup: {e}"), true),
+        }
     }
 
     fn profile_name(&self) -> &'static str {
@@ -505,6 +604,7 @@ impl Launcher {
                     },
                     false,
                 );
+                self.close_programs();
                 true
             }
             Err(e) => {
@@ -629,7 +729,11 @@ impl Launcher {
 
     fn poll_game(&mut self) {
         let Some(child) = &mut self.game else { return };
-        match child.try_wait() {
+        let outcome = child.try_wait();
+        if !matches!(outcome, Ok(None)) {
+            self.after_game();
+        }
+        match outcome {
             Ok(None) => {}
             Ok(Some(status)) if status.success() => {
                 self.game = None;
@@ -703,6 +807,8 @@ impl eframe::App for Launcher {
         self.poll_game();
         self.poll_preparing();
         self.poll_elsewhere();
+        self.poll_afmf();
+        self.poll_closing();
         match self.mode {
             Mode::BigPicture => self.big_picture(ctx),
             Mode::Desktop => self.desktop(ctx),
@@ -1121,14 +1227,63 @@ impl Launcher {
             );
         }
         if self.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
-            theme::tip(
-                ui,
-                "AMD Fluid Motion Frames",
-                "En AMD Software → Juegos → Gráficos. El driver genera un frame entre cada dos y \
-                 duplica los FPS que ves; los del juego no cambian, y con pocos se nota más \
-                 retraso y algún borrón al moverse. Funciona con el juego a pantalla completa.",
-            );
+            use crate::amd::Afmf;
+            let what = "El driver genera un frame entre cada dos y duplica los FPS que ves; los \
+                        del juego no cambian, y con pocos se nota más retraso y algún borrón al \
+                        moverse. Solo con el juego a pantalla completa.";
+            match self.afmf {
+                Some(Afmf::On) => {
+                    theme::check(ui, false, true, "AMD Fluid Motion Frames encendido", what)
+                }
+                Some(Afmf::Off) => theme::check(
+                    ui,
+                    false,
+                    false,
+                    "AMD Fluid Motion Frames apagado",
+                    &format!(
+                        "{what} Enciéndelo con el setup o en AMD Software → Juegos → Gráficos."
+                    ),
+                ),
+                _ => theme::tip(
+                    ui,
+                    "AMD Fluid Motion Frames",
+                    &format!("En AMD Software → Juegos → Gráficos. {what}"),
+                ),
+            }
         }
+        let closes = if self.close_list.is_empty() {
+            "Ninguno: el setup te deja elegirlos (lanzadores, el fondo animado…).".to_owned()
+        } else {
+            let mut names: Vec<&str> = self
+                .close_list
+                .iter()
+                .map(|exe| crate::programs::find(exe).map_or(exe.as_str(), |k| k.name))
+                .collect();
+            names.dedup();
+            let wallpaper = self.close_list.iter().any(|exe| {
+                crate::programs::find(exe).is_some_and(|k| k.how == crate::programs::How::Wallpaper)
+            });
+            format!(
+                "{}.{}",
+                names.join(", "),
+                if wallpaper {
+                    " El fondo animado vuelve al terminar."
+                } else {
+                    ""
+                }
+            )
+        };
+        theme::row(
+            ui,
+            false,
+            "Programas que se cierran al jugar",
+            Some(&closes),
+            |ui| {
+                if ui.add(theme::secondary("Abrir el setup")).clicked() {
+                    self.open_setup();
+                }
+            },
+        );
         if let Some(bytes) = self.system_free {
             let gb = crate::system::gb(bytes);
             let enough = bytes >= 10 << 30;

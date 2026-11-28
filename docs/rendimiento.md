@@ -37,21 +37,48 @@ En los frames más pesados (4.000 draws o más), desde la 0.6.0 (rápido, 8,6
 FPS) a la 0.8.0 (Ultra, hilos en un chiplet y buffers en la GPU, 12,2 FPS):
 un 42 % más.
 
+Con la 0.8.0, más hilos para el paso de ranuras (`HYPER30X_VIEW_THREADS`) y
+para las copias de vuelta (`HYPER30X_LAND_THREADS`), en el mismo tramo
+(11 minutos, el juego llega solo a la partida):
+
+| Prueba | Mediana por frame | El 10 % más lento | FPS de media | En los de 4.000 draws o más | Frames de más de 100 ms | de más de 250 ms |
+|---|---|---|---|---|---|---|
+| **Ranuras y copias con 8 hilos cada una** | **67 ms** | **96 ms** | **15,2** | **14,2 FPS** (mediana 69 ms, el 10 % más lento 74) | **5 %** | **0 %** |
+
+Desde la 0.9.0 van por defecto con un cuarto de los hilos lógicos, de 4 a 8
+(8 en un 5950X): de 12,2 a 14,2 FPS en los frames más pesados, un 16 % más, y
+desde la 0.6.0 un 65 %. Preparar en la CPU sigue en 52 ms, la GPU en 6 y las
+copias de vuelta en 23-24: el cuello sigue siendo el procesador con la
+memoria.
+
 ## Para pasar de 30 FPS
 
 El emulador no llega solo: cada frame le cuesta a la CPU unos 50-75 ms y 30
-FPS son 33. Lo que queda está en el PC:
+FPS son 33. Lo que queda está en el PC, y el setup (`Hyper30X Setup.exe`,
+ver el README) hace lo que se puede hacer desde Windows:
 
-- **AMD Fluid Motion Frames** (AMD Software → Juegos → Gráficos): el driver
-  genera un frame entre cada dos y duplica los FPS que se ven (12 → ~24). Los
-  del juego no cambian, y con pocos se nota más retraso.
-- **El perfil de la RAM** (DOCP, XMP o EXPO en la BIOS): con la RAM a 2133
-  MHz cada copia de memoria y cada paso entre chiplets va más despacio; una
-  DDR4 a 3600 MHz da casi el doble de ancho y lleva el enlace entre chiplets
-  de 1067 a 1800 MHz.
-- **Memoria libre**: en partida en Series X quedan 1-2 GB libres y Windows
-  pagina; cerrar el navegador, los lanzadores y el fondo animado quita
-  tirones.
+- **AMD Fluid Motion Frames**: el driver genera un frame entre cada dos y
+  duplica los FPS que se ven (14-15 → ~28-30). Los del juego no cambian, y
+  con pocos se nota más retraso. Solo con el juego a pantalla completa
+  (F11). El setup lo lee y lo enciende con ADLX, la biblioteca del driver;
+  en este PC ya estaba encendido (`DrvFrameGenEnabled = 1` en el registro
+  del driver, lo mismo que lee ADLX).
+- **El perfil de la RAM** (DOCP, XMP o EXPO en la BIOS): esta es una
+  G.Skill DDR4-4000 (F4-4000C18-16GTZN) a 2133 MHz, poco más de la mitad de
+  su velocidad. En un Ryzen 5000 va mejor a 3600 con el FCLK a 1800 que a
+  4000 (a 4000 casi ningún Ryzen 5000 lleva el FCLK a 2000, y su controlador
+  de memoria pasa a medio ritmo, con más latencia):
+  casi el doble de ancho y el enlace entre chiplets de 1067 a 1800 MHz, justo
+  lo que frena preparar y copiar. El setup reinicia en la BIOS y da los
+  pasos de la placa (ASUS ROG CROSSHAIR VIII FORMULA: Extreme Tweaker → Ai
+  Overclock Tuner → D.O.C.P., Memory Frequency DDR4-3600MHz, FCLK Frequency
+  1800MHz, F10). Es el cambio que más puede dar, y lo tiene que hacer quien
+  está delante.
+- **Memoria libre y virtual**: en partida en Series X quedaban menos de 1 GB
+  de memoria comprometible (25 GB del juego con 32 de RAM y 23 de paginación
+  automática en D:). El setup pone un archivo de paginación fijo de 48 GB (y
+  hasta 64) en el disco con más sitio, y el lanzador cierra al jugar los
+  lanzadores y detiene el fondo animado.
 
 ## Series S y trazado de rayos
 

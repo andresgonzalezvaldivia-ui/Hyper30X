@@ -11,5 +11,5 @@ pub mod keys;
 pub mod logging;
 pub mod policy;
 
-pub use config::{Config, Settings, save_settings};
+pub use config::{Config, Settings, save_close_while_playing, save_settings};
 pub use policy::{PolicyError, ensure_outside_repo};

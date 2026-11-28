@@ -214,6 +214,37 @@ pub fn apply_low_memory_with(
     done
 }
 
+/// Threads for the pass over the view heap's slots
+/// (`HYPER30X_VIEW_THREADS`) and for landing what shaders wrote
+/// (`HYPER30X_LAND_THREADS`), for a processor of `logical` threads: a quarter
+/// of them, from 4 (the base's, sized on an i9-12900K's eight fast cores)
+/// to 8. On a Ryzen 9 5950X (32 threads: 8 of each), Series X at 1080p,
+/// ultra, in the heaviest frames: 14.2 fps against 12.2, the slowest tenth
+/// 74 ms against 155, the lists' wait for the slot pass from 22 ms a frame
+/// to 3-14.
+pub fn helper_threads(logical: usize) -> usize {
+    (logical / 4).clamp(4, 8)
+}
+
+/// Sets [`helper_threads`] for this processor where the user has not.
+///
+/// # Safety
+///
+/// Changes the process environment: call it while no other thread runs.
+pub unsafe fn apply_threads() -> Vec<&'static str> {
+    let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let n = helper_threads(logical).to_string();
+    let mut set = Vec::new();
+    for name in ["HYPER30X_VIEW_THREADS", "HYPER30X_LAND_THREADS"] {
+        if std::env::var_os(name).is_none() {
+            // SAFETY: the caller guarantees no other thread runs.
+            unsafe { std::env::set_var(name, &n) };
+            set.push(name);
+        }
+    }
+    set
+}
+
 /// [`apply_low_memory_with`] on the process environment, for a PC with
 /// `memory` bytes.
 ///
@@ -321,6 +352,15 @@ mod tests {
         assert!(!saves_memory(Some(32 << 30), Some("0")));
         assert!(saves_memory(Some(64 << 30), Some(" 1 ")));
         assert!(!saves_memory(None, None));
+    }
+
+    #[test]
+    fn helper_threads_follow_the_processor() {
+        assert_eq!(helper_threads(32), 8); // Ryzen 9 5950X, 7950X, 9950X
+        assert_eq!(helper_threads(24), 6); // Ryzen 9 5900X, i9-12900K
+        assert_eq!(helper_threads(16), 4); // eight cores: as the base
+        assert_eq!(helper_threads(8), 4);
+        assert_eq!(helper_threads(64), 8);
     }
 
     #[test]

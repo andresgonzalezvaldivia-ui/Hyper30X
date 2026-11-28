@@ -7,17 +7,21 @@
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
 
+mod amd;
 mod census;
 mod crash;
 mod display;
 mod gui;
 mod inspect;
 mod logo;
+mod pc;
 mod profile;
+mod programs;
 mod releases;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
+mod setup_admin;
 mod shader;
 mod system;
 mod title;
@@ -197,6 +201,15 @@ enum Command {
     /// Minutes, once per new version of Hyper30X or of the driver; it goes
     /// on where it was stopped.
     Prepare { exe: PathBuf },
+    /// AMD Fluid Motion Frames, the AMD driver's frame generation (a frame
+    /// made between every two the game shows, for every game in full
+    /// screen): whether it is on; --on or --off turns it on or off.
+    Afmf {
+        #[arg(long, conflicts_with = "off")]
+        on: bool,
+        #[arg(long)]
+        off: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -222,9 +235,29 @@ fn launcher_face(args: &[std::ffi::OsString]) -> Option<Option<bool>> {
     }
 }
 
+/// Whether to open the setup: `--setup`, or no arguments and an exe named
+/// as one (`Hyper30X Setup.exe`, a copy of this one).
+fn setup_face(args: &[std::ffi::OsString], exe: Option<&std::path::Path>) -> bool {
+    match args {
+        [one] => one.as_os_str() == "--setup",
+        [] => exe
+            .and_then(|e| e.file_stem())
+            .is_some_and(|stem| stem.to_string_lossy().to_lowercase().contains("setup")),
+        _ => false,
+    }
+}
+
 fn main() -> Result<()> {
-    // A double click: the launcher window, without the console Windows made.
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // The setup's administrator part: nothing shown, nothing else done.
+    if args.first().is_some_and(|a| a == "--setup-admin") {
+        std::process::exit(setup_admin::main(&args[1..]));
+    }
+    if setup_face(&args, std::env::current_exe().ok().as_deref()) {
+        console::release();
+        return gui::run_setup();
+    }
+    // A double click: the launcher window, without the console Windows made.
     if let Some(big_picture) = launcher_face(&args) {
         console::release();
         return gui::run(big_picture);
@@ -242,6 +275,7 @@ fn main() -> Result<()> {
     unsafe {
         profile::apply_extras(&config);
         profile::apply_low_memory(system::memory());
+        profile::apply_threads();
     }
     let own_console = console::open();
     let result = start(&applied, &chosen);
@@ -330,6 +364,16 @@ fn start(applied: &profile::Applied, chosen: &display::Chosen) -> Result<()> {
         Command::Replay(options) => replay::run(options),
         Command::Config => show_config(),
         Command::Prepare { exe } => prepare(&exe),
+        Command::Afmf { on, off } => {
+            let now = if on || off {
+                amd::set_afmf(on)
+            } else {
+                amd::read_afmf()
+            };
+            let now = now.map_err(|e| anyhow::anyhow!("AMD Fluid Motion Frames: {e}"))?;
+            println!("AMD Fluid Motion Frames: {}", now.label());
+            Ok(())
+        }
     }
 }
 
@@ -704,5 +748,24 @@ mod tests {
             Some(Some(false))
         );
         assert_eq!(super::launcher_face(&args(&["run", "x.exe"])), None);
+    }
+
+    #[test]
+    fn the_setup_opens_by_name_or_by_argument() {
+        use std::path::Path;
+        let args = |list: &[&str]| {
+            list.iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+        let setup = Some(Path::new(r"D:\Hyper30X\Hyper30X Setup.exe"));
+        let launcher = Some(Path::new(r"D:\Hyper30X\Hyper30X.exe"));
+        assert!(super::setup_face(&args(&[]), setup));
+        assert!(!super::setup_face(&args(&[]), launcher));
+        assert!(super::setup_face(&args(&["--setup"]), launcher));
+        // A command, or Big Picture asked for, from the setup's copy too.
+        assert!(!super::setup_face(&args(&["--big-picture"]), setup));
+        assert!(!super::setup_face(&args(&["afmf"]), setup));
+        assert!(!super::setup_face(&args(&[]), None));
     }
 }

@@ -10,6 +10,8 @@
 # Build output
 /target/
 /tests/fixtures/*/target/
+# Release packages (scripts/release.ps1)
+/dist/
 
 # Local configuration (contains paths to YOUR files)
 /hyper30x.toml

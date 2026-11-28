@@ -57,3 +57,7 @@ desenfoque_movimiento = false
 # the desktop window. `Hyper30X.exe --big-picture` or `--escritorio` opens
 # that one whatever this says.
 big_picture = true
+# The game launchers the launcher closes when the game starts (as with their
+# X; Wallpaper Engine is stopped and played again after). The setup
+# (Hyper30X Setup.exe) fills this; only the programs it knows are closed.
+# cerrar_al_jugar = ["steam.exe", "EpicGamesLauncher.exe", "wallpaper64.exe"]

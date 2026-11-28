@@ -10,7 +10,7 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
 
-## Estado (2026-11-27, versión 0.8.0)
+## Estado (2026-11-27, versión 0.9.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -89,9 +89,11 @@ En la ventana de escritorio:
   - **Preparar el juego**: traduce todos los shaders y crea los pipelines que
     ya usaste, para que la carga no se atasque. Una vez al instalar o
     actualizar Hyper30X o el driver; tarda unos minutos.
-  - **Estado del PC**: la memoria (el juego usa 30-46 GB), el espacio libre en
-    el disco del sistema (el driver de la GPU guarda ahí sus shaders) y si el
-    juego está preparado con esta versión.
+  - **Estado del PC**: la memoria (el juego usa 30-46 GB) y a qué velocidad
+    va, si AMD Fluid Motion Frames está encendido (con una Radeon), qué
+    programas se cierran al jugar (y el botón **Abrir el setup**), el espacio
+    libre en el disco del sistema (el driver de la GPU guarda ahí sus shaders)
+    y si el juego está preparado con esta versión.
   - **JUGAR**: el juego arranca en su propia consola **Hyper30X** con todo el
     registro. Al terminar, la consola espera a que pulses Enter.
   - **Si el juego se cierra**: el informe (código, qué significa, GPU, memoria,
@@ -109,6 +111,43 @@ En la ventana de escritorio:
 El logo de Hyper30X (un hexágono cian-violeta con una H en cursiva y tres
 líneas de velocidad) es el icono del ejecutable y de la ventana; se dibuja
 desde [logo.rs](apps/hyper30x/src/logo.rs).
+
+### Setup
+
+`Hyper30X Setup.exe` (una copia de `Hyper30X.exe` con ese nombre; también
+`Hyper30X.exe --setup` o **Abrir el setup** en Estado del PC) prepara el PC
+para el juego, con la misma ventana que el lanzador, en cinco pasos:
+bienvenida (qué puede hacer y qué tiene tu PC), **términos** que aceptar,
+**mejoras** (lo recomendado para tu PC ya marcado), **aplicar** y listo.
+Nada cambia sin **dos permisos**: el suyo (una pregunta con la lista de
+cambios) y el de Windows (administrador). Puede:
+
+- **Encender AMD Fluid Motion Frames** en el driver de AMD, con ADLX (la
+  biblioteca de AMD que trae el driver, `amdadlx64.dll`).
+  `Hyper30X afmf` dice si está encendido; `--on` y `--off` lo cambian.
+- **Darte más memoria**: un archivo de paginación fijo de 1,5 veces la RAM
+  (y hasta el doble) en el disco con más sitio, en vez del automático. Con
+  32 GB, durante la partida quedaba menos de 1 GB libre, y lo que el juego
+  pedía mientras Windows agrandaba el automático fallaba. Vale al reiniciar.
+- **Cerrar programas al jugar**: el lanzador cierra al empezar la partida los
+  lanzadores de juegos que elijas (Steam, Epic Games, EA, Battle.net, Ubisoft
+  Connect, GOG Galaxy, CurseForge), como con su X o con su propia orden de
+  salir (`steam -shutdown`), y Wallpaper Engine se detiene y vuelve al
+  terminar. Solo esa lista ([programs.rs](apps/hyper30x/src/programs.rs)):
+  nunca se fuerza ni se desinstala nada, y el navegador, Discord o un juego
+  abiertos los cierras tú. Se guarda en `[lanzador].cerrar_al_jugar`.
+- **Llevarte a la BIOS**: si la memoria va a su velocidad base (DDR4 a
+  2133-2400), reinicia el PC directo en la BIOS (UEFI, 60 s después, con
+  aviso y cancelable) y te da los pasos para tu placa. En una ASUS ROG:
+  Extreme Tweaker → Ai Overclock Tuner → D.O.C.P.; con un Ryzen 3000 o 5000 y
+  DDR4 de más de 3600, la memoria a 3600 y el FCLK a 1800. El setup no cambia
+  nada dentro de la BIOS.
+
+Lo que había antes queda en `setup-antes.txt`, junto a las partidas, y la
+primera página del setup lo puede deshacer (con los mismos dos permisos).
+`HYPER30X_SETUP_PRUEBA=1` lo prueba todo sin cambiar el PC: la paginación va
+a `HKCU\Software\Hyper30X\Prueba`, AMD Fluid Motion Frames no se toca, no se
+reinicia nada y Windows no pide permiso.
 
 ### Carpetas y configuración
 
@@ -201,6 +240,8 @@ mediciones y sus razones están en [docs/findings.md](docs/findings.md).
 ```
 Hyper30X run <exe> [--execute] [--console series-x|series-s] [-- <argumentos del título>]
 Hyper30X prepare <exe>          # shaders + pipelines antes de jugar
+Hyper30X --setup                # el setup (o el exe con "Setup" en su nombre)
+Hyper30X afmf [--on|--off]      # AMD Fluid Motion Frames en el driver
 Hyper30X shaders [rutas...]     # todos los shaders a la caché
 Hyper30X warm [--used]          # pipelines por adelantado (los que usaste)
 Hyper30X config

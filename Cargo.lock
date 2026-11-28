@@ -903,7 +903,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hyper30x"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -925,7 +925,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-core"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -937,11 +937,11 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-formats"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "hyper30x-game"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "memchr",
  "zlib-rs",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-gpu"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -966,7 +966,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-hle"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hyper30x-core",
  "hyper30x-formats",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-loader"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -998,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-pe"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "object",
  "thiserror 2.0.21",
@@ -1006,7 +1006,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-pipeline"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "hyper30x-shader"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "thiserror 2.0.21",
  "windows",
@@ -3064,7 +3064,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "clap",

@@ -10,6 +10,19 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.0",
+        date: "2026-11-27",
+        title: "Setup, AMD Fluid Motion Frames y un 16 % más de FPS",
+        notes: &[
+            "Hyper30X Setup.exe prepara el PC para el juego, con la misma ventana que el lanzador: términos que aceptar, las mejoras recomendadas ya marcadas, y nada cambia sin dos permisos (el suyo y el de Windows). Guarda lo de antes y lo puede deshacer.",
+            "AMD Fluid Motion Frames: el setup lo lee y lo enciende en el driver con ADLX, la biblioteca de AMD; Estado del PC dice si está encendido. Hyper30X afmf lo dice desde la consola.",
+            "Más memoria: un archivo de paginación fijo de 1,5 veces la RAM en el disco con más sitio (48 GB con 32 GB de RAM). En partida quedaba menos de 1 GB por comprometer, y lo que el juego pedía mientras Windows agrandaba el automático fallaba.",
+            "Al empezar la partida, el lanzador cierra los lanzadores de juegos que elijas en el setup (Steam, Epic Games, EA...) como con su X, y Wallpaper Engine se detiene y vuelve al terminar. Nunca fuerza ni desinstala nada.",
+            "Si la RAM va a su velocidad base, el setup reinicia directo en la BIOS con los pasos para tu placa: en una ASUS ROG, D.O.C.P., y con un Ryzen 5000 y DDR4 de más de 3600, a 3600 con el FCLK a 1800. Es la mejora que más puede dar; la BIOS la cambias tú.",
+            "Más hilos para el paso de ranuras y las copias de vuelta, según el procesador (8 en un 5950X). Medido en Series X a 1080p: de 12,7 a 15,2 FPS de media, de 12,2 a 14,2 en las escenas más pesadas, y sin frames de más de 250 ms.",
+        ],
+    },
+    Release {
         version: "0.8.0",
         date: "2026-11-27",
         title: "Un 18 % más de FPS: los buffers pequeños en la GPU",

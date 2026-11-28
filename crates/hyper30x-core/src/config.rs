@@ -55,6 +55,9 @@ pub struct Config {
     /// launcher writes into the title's own settings before it starts;
     /// `None` is the default, off (at the frame rates of a PC it smears).
     pub motion_blur: Option<bool>,
+    /// `[lanzador].cerrar_al_jugar`: the programs (their exe names) the
+    /// launcher closes when the game starts, as the setup chose them.
+    pub close_while_playing: Vec<String>,
 }
 
 /// What the launcher saves into the config file.
@@ -94,6 +97,8 @@ struct FileConfig {
 #[serde(deny_unknown_fields)]
 struct FileLauncher {
     big_picture: Option<bool>,
+    #[serde(default, rename = "cerrar_al_jugar")]
+    close_while_playing: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -196,6 +201,7 @@ impl Config {
         cfg.resolution = parsed.display.resolution;
         cfg.big_picture = parsed.launcher.big_picture;
         cfg.motion_blur = parsed.display.motion_blur;
+        cfg.close_while_playing = parsed.launcher.close_while_playing;
         Ok(cfg)
     }
 
@@ -246,6 +252,7 @@ impl Config {
             ray_tracing: None,
             big_picture: None,
             motion_blur: None,
+            close_while_playing: Vec::new(),
         })
     }
 
@@ -276,16 +283,70 @@ fn explicit_config_path(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Opt
         .map(PathBuf::from)
 }
 
+/// The config file at `path` as a table; empty when there is none.
+fn read_table(path: &Path) -> Result<toml::Table> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => toml::from_str(&text).with_context(|| format!("parsing {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// Writes `table` as the config file at `path`, creating its folder.
+fn write_table(path: &Path, table: &toml::Table) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let text = format!(
+        "# Hyper30X: ajustes guardados por el lanzador (ver hyper30x.example.toml).\n\n{}",
+        toml::to_string_pretty(table)?
+    );
+    let partial = path.with_extension("toml.partial");
+    std::fs::write(&partial, text).with_context(|| format!("writing {}", partial.display()))?;
+    std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// `[lanzador]` of `table`, made when missing (another value there is
+/// replaced by a table).
+fn launcher_table(table: &mut toml::Table) -> &mut toml::Table {
+    let entry = table
+        .entry("lanzador")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !entry.is_table() {
+        *entry = toml::Value::Table(toml::Table::new());
+    }
+    entry.as_table_mut().expect("made a table above")
+}
+
+/// Writes the programs to close when the game starts
+/// (`[lanzador].cerrar_al_jugar`) into the config file at `path`, keeping
+/// everything else in it; none removes the key.
+pub fn save_close_while_playing(path: &Path, programs: &[String]) -> Result<()> {
+    let mut table = read_table(path)?;
+    let launcher = launcher_table(&mut table);
+    if programs.is_empty() {
+        launcher.remove("cerrar_al_jugar");
+    } else {
+        launcher.insert(
+            "cerrar_al_jugar".into(),
+            toml::Value::Array(
+                programs
+                    .iter()
+                    .map(|p| toml::Value::String(p.clone()))
+                    .collect(),
+            ),
+        );
+    }
+    write_table(path, &table)
+}
+
 /// Writes `settings` into the config file at `path` (`[rendimiento]`,
-/// `[raton]`, `[teclas]`), keeping its other tables such as `[paths]`;
-/// creates the file and its folder when missing. Comments are not kept.
+/// `[raton]`, `[teclas]`), keeping its other tables such as `[paths]` and
+/// the other keys of `[lanzador]`; creates the file and its folder when
+/// missing. Comments are not kept.
 pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     use toml::{Table, Value};
-    let mut table: Table = match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Table::new(),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-    };
+    let mut table = read_table(path)?;
     let mut performance = Table::new();
     if let Some(profile) = &settings.profile {
         performance.insert("perfil".into(), Value::String(profile.clone()));
@@ -310,25 +371,14 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
         Value::Boolean(settings.motion_blur),
     );
     table.insert("pantalla".into(), Value::Table(display));
-    let mut launcher = Table::new();
-    launcher.insert("big_picture".into(), Value::Boolean(settings.big_picture));
-    table.insert("lanzador".into(), Value::Table(launcher));
+    launcher_table(&mut table).insert("big_picture".into(), Value::Boolean(settings.big_picture));
     let keys: Table = settings
         .keys
         .iter()
         .map(|(id, key)| (id.clone(), Value::String(key.clone())))
         .collect();
     table.insert("teclas".into(), Value::Table(keys));
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let text = format!(
-        "# Hyper30X: ajustes guardados por el lanzador (ver hyper30x.example.toml).\n\n{}",
-        toml::to_string_pretty(&table)?
-    );
-    let partial = path.with_extension("toml.partial");
-    std::fs::write(&partial, text).with_context(|| format!("writing {}", partial.display()))?;
-    std::fs::rename(&partial, path).with_context(|| format!("writing {}", path.display()))
+    write_table(path, &table)
 }
 
 /// The profile: a non-empty environment value, else the file's; trimmed and
@@ -483,6 +533,44 @@ mod tests {
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");
         save_settings(&fresh, &settings).unwrap();
         assert!(fresh.is_file());
+    }
+
+    #[test]
+    fn the_programs_to_close_are_saved_beside_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hyper30x.toml");
+        std::fs::write(&path, "[paths]\ncache_dir = 'D:\\x\\cache'\n").unwrap();
+        let programs = vec!["steam.exe".to_owned(), "wallpaper64.exe".to_owned()];
+        save_close_while_playing(&path, &programs).unwrap();
+        let read = |path: &Path| -> FileConfig {
+            toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        assert_eq!(read(&path).launcher.close_while_playing, programs);
+        // The launcher's own save keeps them, and they keep its settings.
+        let settings = Settings {
+            profile: Some("ultra".into()),
+            keys: BTreeMap::new(),
+            mouse_sensitivity: 1.0,
+            invert_y: false,
+            fullscreen: true,
+            resolution: "auto".into(),
+            unlocked_fps: false,
+            series_s: false,
+            ray_tracing: false,
+            big_picture: true,
+            motion_blur: false,
+        };
+        save_settings(&path, &settings).unwrap();
+        let parsed = read(&path);
+        assert_eq!(parsed.launcher.close_while_playing, programs);
+        assert_eq!(parsed.launcher.big_picture, Some(true));
+        assert_eq!(parsed.paths.cache_dir, Some(PathBuf::from("D:\\x\\cache")));
+        // None: the key goes.
+        save_close_while_playing(&path, &[]).unwrap();
+        let parsed = read(&path);
+        assert!(parsed.launcher.close_while_playing.is_empty());
+        assert_eq!(parsed.launcher.big_picture, Some(true));
+        assert_eq!(parsed.performance.profile.as_deref(), Some("ultra"));
     }
 
     #[test]
