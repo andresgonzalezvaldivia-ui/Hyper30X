@@ -1,5 +1,8 @@
 # Hyper30X
 
+**Emulador de Xbox Series para Windows, optimizado para AMD (Ryzen y
+Radeon).**
+
 Hyper30X ejecuta un título de Xbox Series de forma nativa en Windows, a partir
 de archivos que aporta el usuario. El código x86-64 del título corre tal cual
 dentro del proceso; Hyper30X pone debajo la plataforma (cargador, servicios
@@ -9,6 +12,15 @@ a DXIL). Ver [docs/architecture.md](docs/architecture.md).
 **Este repositorio no contiene archivos, código ni recursos de ningún juego.**
 Necesitas tu propia copia. No está afiliado ni respaldado por el
 desarrollador o el editor del juego.
+
+## Descargar
+
+La última versión lista para usar está en
+[Releases](https://github.com/andresgonzalezvaldivia-ui/Hyper30X/releases/latest):
+descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
+[Setup](#setup)) y después `Hyper30X.exe`. Los exe no están firmados, así que
+Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
+[Empezar](#empezar).
 
 ## Estado (2026-11-27, versión 0.9.0)
 
