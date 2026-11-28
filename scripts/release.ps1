@@ -1,4 +1,4 @@
-# Hyper30X: the release package. Builds the launcher (unless -NoBuild), then
+﻿# Hyper30X: the release package. Builds the launcher (unless -NoBuild), then
 # puts what a player needs in dist\Hyper30X-<version>\ and zips it into
 # dist\Hyper30X-<version>.zip: Hyper30X.exe, its copy Hyper30X Setup.exe
 # (the same program: by that name it opens the setup), LEEME.txt, README.md,
@@ -23,7 +23,7 @@ Copy-Item $exe "$out\Hyper30X Setup.exe"
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
 $readme = @"
-Hyper30X $version: títulos de Xbox Series en Windows, optimizado para AMD
+Hyper30X ${version}: títulos de Xbox Series en Windows, optimizado para AMD
 
 1. Descomprime esta carpeta donde quieras.
 2. Abre "Hyper30X Setup.exe": lee y acepta los términos, elige las mejoras
