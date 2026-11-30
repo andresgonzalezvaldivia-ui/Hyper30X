@@ -628,22 +628,66 @@ mod console {
  |  _  | |_| | |_) |  __/ |   ___) | |_| /  \
  |_| |_|\__, | .__/ \___|_|  |____/ \___/_/\_\
         |___/|_|          v{}
-
- Teclas (sin mando): las de GTA V en PC, o las tuyas del lanzador
-   A pie   WASD mover · raton camara · clic izq disparar · clic der apuntar
-           Shift correr · Espacio saltar · R recargar · F subir al vehiculo
-           Q cubrirse · Ctrl sigilo · Tab armas · E interactuar · C mirar atras
-           Z radar/personajes
-   Coche   W acelerar · S frenar · A/D girar · Espacio freno de mano
-           Shift pedalear/impulso · R camara cinematica · F bajar
-           E claxon · H luces · Q radio · clic disparar
-   Siempre Bloq Mayus habilidad especial · Esc/P/M pausa · V camara
-           flechas telefono · F2 cambia a pie/coche si se desincroniza
-   Raton   Ctrl derecho lo suelta y lo vuelve a bloquear
-   Pantalla F11 o Alt+Enter: pantalla completa o ventana
 ",
             env!("CARGO_PKG_VERSION")
         );
+        for line in key_lines() {
+            println!("{line}");
+        }
+        println!();
+    }
+
+    /// The keys as the Xbox pad's controls, the user's own (`[teclas]`).
+    fn key_lines() -> Vec<String> {
+        use hyper30x_core::keys::{Bindings, Group, by_control, key_label};
+        let config = hyper30x_core::Config::load().unwrap_or_default();
+        let (bindings, _) = Bindings::from_table(&config.keys);
+        let own = |id: &str| bindings.get(id).map_or("?".to_owned(), key_label);
+        let mut lines = vec![" Teclas sin mando, como el mando de Xbox (cámbialas en el lanzador, Teclas):".to_owned()];
+        for (name, group) in [
+            ("A pie", Group::OnFoot),
+            ("Vehículo", Group::Vehicle),
+            ("Siempre", Group::Always),
+        ] {
+            lines.extend(wrapped(name, &by_control(&bindings, group)));
+        }
+        lines.extend(wrapped(
+            "Ratón",
+            &[
+                "stick derecho (la cámara)".to_owned(),
+                format!("{} lo suelta y lo vuelve a bloquear", own("soltar_raton")),
+            ],
+        ));
+        lines.extend(wrapped(
+            "Además",
+            &[
+                format!("{} cambia a pie / vehículo si se desincroniza", own("cambiar_modo")),
+                "F11 o Alt+Enter: pantalla completa o ventana".to_owned(),
+            ],
+        ));
+        lines
+    }
+
+    /// `parts` after `name`, joined by `·` and wrapped under it.
+    fn wrapped(name: &str, parts: &[String]) -> Vec<String> {
+        const WIDTH: usize = 96;
+        let mut lines = Vec::new();
+        let mut line = format!("   {name:<9}");
+        let indent = " ".repeat(12);
+        let mut first = true;
+        for part in parts {
+            let sep = if first { "" } else { " · " };
+            if !first && line.chars().count() + sep.len() + part.chars().count() > WIDTH {
+                lines.push(std::mem::replace(&mut line, indent.clone()));
+                line.push_str(part);
+            } else {
+                line.push_str(sep);
+                line.push_str(part);
+            }
+            first = false;
+        }
+        lines.push(line);
+        lines
     }
 
     /// The GPU in use and the performance profile.

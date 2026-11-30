@@ -10,6 +10,8 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, Vec2, vec2,
 };
 
+use hyper30x_core::keys::Pad;
+
 use crate::logo;
 
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x13, 0x16);
@@ -115,7 +117,7 @@ pub fn apply(ctx: &egui::Context) {
     widgets.active.weak_bg_fill = pressed;
     widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
     widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    widgets.open = widgets.hovered.clone();
+    widgets.open = widgets.hovered;
     for widget in [
         &mut widgets.noninteractive,
         &mut widgets.inactive,
@@ -175,7 +177,7 @@ pub fn section(ui: &mut egui::Ui, name: &str, body: impl FnOnce(&mut egui::Ui)) 
 }
 
 /// A line between two rows.
-fn divider(ui: &mut egui::Ui) {
+pub fn divider(ui: &mut egui::Ui) {
     let left = ui.max_rect().left();
     let right = ui.max_rect().right();
     let y = ui.cursor().min.y;
@@ -432,6 +434,381 @@ pub fn paint_logo(painter: &egui::Painter, rect: Rect, opacity: f32) {
 pub fn logo(ui: &mut egui::Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     paint_logo(ui.painter(), rect, 1.0);
+}
+
+/// The colour of a face button, as on an Xbox pad.
+pub fn face_color(pad: Pad) -> Option<Color32> {
+    match pad {
+        Pad::A => Some(Color32::from_rgb(0x5C, 0xC1, 0x3B)),
+        Pad::B => Some(Color32::from_rgb(0xE8, 0x4B, 0x4B)),
+        Pad::X => Some(Color32::from_rgb(0x3D, 0x8B, 0xF5)),
+        Pad::Y => Some(Color32::from_rgb(0xF2, 0xC2, 0x2E)),
+        _ => None,
+    }
+}
+
+/// The dark of the pad's buttons and the lines around them.
+const BUTTON: Color32 = Color32::from_rgb(0x1C, 0x1E, 0x23);
+const BUTTON_EDGE: Color32 = Color32::from_rgb(0x4A, 0x4E, 0x58);
+/// A control lit (looked at, or its key being set): white, not the accent,
+/// which is the X button's blue.
+const LIT: Color32 = Color32::WHITE;
+const LIT_FILL: Color32 = Color32::from_rgb(0x34, 0x38, 0x41);
+
+fn fill_of(lit: bool) -> Color32 {
+    if lit { LIT_FILL } else { BUTTON }
+}
+
+/// An arrow from `from` toward `to`, its head at `to`.
+fn arrow(painter: &egui::Painter, from: Pos2, to: Pos2, color: Color32, width: f32) {
+    painter.line_segment([from, to], Stroke::new(width, color));
+    let back = (from - to).normalized() * width * 2.4;
+    let side = vec2(-back.y, back.x) * 0.75;
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            to + (to - from).normalized() * width * 0.6,
+            to + back + side,
+            to + back - side,
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+/// The cross, `size` across, the arm of `arm` filled (white when `lit`).
+fn paint_cross(painter: &egui::Painter, center: Pos2, size: f32, arm: Option<Pad>, lit: bool) {
+    let w = size * 0.36;
+    let fill = |pad: Pad| {
+        if arm == Some(pad) {
+            if lit { LIT } else { TEXT }
+        } else {
+            BUTTON
+        }
+    };
+    let edge = Stroke::new(1.2_f32, if lit { LIT } else { BUTTON_EDGE });
+    let half = size / 2.0;
+    for (pad, min, max) in [
+        (Pad::Up, vec2(-w / 2.0, -half), vec2(w / 2.0, -w / 2.0)),
+        (Pad::Down, vec2(-w / 2.0, w / 2.0), vec2(w / 2.0, half)),
+        (Pad::Left, vec2(-half, -w / 2.0), vec2(-w / 2.0, w / 2.0)),
+        (Pad::Right, vec2(w / 2.0, -w / 2.0), vec2(half, w / 2.0)),
+    ] {
+        let rect = Rect::from_min_max(center + min, center + max);
+        painter.rect(
+            rect,
+            CornerRadius::same(2),
+            fill(pad),
+            edge,
+            StrokeKind::Inside,
+        );
+    }
+    painter.rect_filled(
+        Rect::from_center_size(center, vec2(w, w)),
+        CornerRadius::ZERO,
+        BUTTON,
+    );
+}
+
+/// A stick from above, `size` across, with the arrow of a direction or the
+/// mark of a press.
+pub fn paint_stick(painter: &egui::Painter, center: Pos2, size: f32, pad: Option<Pad>, lit: bool) {
+    let r = size / 2.0;
+    let edge = if lit { LIT } else { BUTTON_EDGE };
+    painter.circle(center, r, fill_of(lit), Stroke::new(1.5_f32, edge));
+    painter.circle_filled(center, r * 0.58, Color32::from_rgb(0x2E, 0x31, 0x38));
+    let mark = if lit { LIT } else { TEXT };
+    let toward = match pad {
+        Some(Pad::StickUp) => Some(vec2(0.0, -1.0)),
+        Some(Pad::StickDown) => Some(vec2(0.0, 1.0)),
+        Some(Pad::StickLeft) => Some(vec2(-1.0, 0.0)),
+        Some(Pad::StickRight) => Some(vec2(1.0, 0.0)),
+        _ => None,
+    };
+    match (toward, pad) {
+        (Some(dir), _) => arrow(
+            painter,
+            center - dir * r * 0.35,
+            center + dir * r * 0.85,
+            mark,
+            (size / 12.0).max(1.5),
+        ),
+        (None, Some(press)) if press != Pad::BothStickClicks => {
+            painter.text(
+                center,
+                Align2::CENTER_CENTER,
+                press.short(),
+                semibold(size * 0.34),
+                mark,
+            );
+        }
+        _ => {}
+    }
+}
+
+/// A trigger or bumper as a tab with its name, `size` high around `center`.
+fn paint_shoulder(
+    painter: &egui::Painter,
+    rect: Rect,
+    round: CornerRadius,
+    name: &str,
+    text_at: Pos2,
+    text: f32,
+    lit: bool,
+) {
+    painter.rect(
+        rect,
+        round,
+        fill_of(lit),
+        Stroke::new(1.5_f32, if lit { LIT } else { BUTTON_EDGE }),
+        StrokeKind::Inside,
+    );
+    painter.text(
+        text_at,
+        Align2::CENTER_CENTER,
+        name,
+        semibold(text),
+        if lit { LIT } else { TEXT },
+    );
+}
+
+/// A control of the pad as its sign, `size` high around `center`: the face
+/// buttons in their colours, the triggers and bumpers, the cross and the
+/// stick with their direction, Vista and Menú; `lit` in white.
+pub fn pad_glyph(painter: &egui::Painter, center: Pos2, size: f32, pad: Pad, lit: bool) {
+    let r = size / 2.0;
+    let edge = if lit { LIT } else { BUTTON_EDGE };
+    match pad {
+        Pad::A | Pad::B | Pad::X | Pad::Y => {
+            let color = face_color(pad).unwrap_or(TEXT);
+            painter.circle(
+                center,
+                r,
+                fill_of(lit),
+                Stroke::new(
+                    if lit { 2.5_f32 } else { 2.0_f32 },
+                    if lit { LIT } else { color },
+                ),
+            );
+            painter.text(
+                center,
+                Align2::CENTER_CENTER,
+                pad.short(),
+                bold(size * 0.56),
+                color,
+            );
+        }
+        Pad::LeftTrigger | Pad::RightTrigger | Pad::LeftBumper | Pad::RightBumper => {
+            let trigger = matches!(pad, Pad::LeftTrigger | Pad::RightTrigger);
+            let rect = Rect::from_center_size(
+                center,
+                vec2(size * 1.3, size * if trigger { 0.86 } else { 0.66 }),
+            );
+            let round = if trigger {
+                CornerRadius {
+                    nw: 9,
+                    ne: 9,
+                    sw: 3,
+                    se: 3,
+                }
+            } else {
+                CornerRadius::same(4)
+            };
+            paint_shoulder(painter, rect, round, pad.short(), center, size * 0.4, lit);
+        }
+        Pad::Up | Pad::Down | Pad::Left | Pad::Right => {
+            paint_cross(painter, center, size, Some(pad), lit)
+        }
+        Pad::StickUp
+        | Pad::StickDown
+        | Pad::StickLeft
+        | Pad::StickRight
+        | Pad::LeftStickClick
+        | Pad::RightStickClick => paint_stick(painter, center, size, Some(pad), lit),
+        Pad::BothStickClicks => {
+            for side in [-1.0, 1.0] {
+                paint_stick(
+                    painter,
+                    center + vec2(side * r * 0.62, 0.0),
+                    size * 0.68,
+                    Some(pad),
+                    lit,
+                );
+            }
+            painter.text(
+                center + vec2(0.0, r * 0.05),
+                Align2::CENTER_CENTER,
+                "+",
+                bold(size * 0.4),
+                if lit { LIT } else { TEXT },
+            );
+        }
+        Pad::View | Pad::Menu => {
+            painter.circle(center, r * 0.8, fill_of(lit), Stroke::new(1.5_f32, edge));
+            let mark = Stroke::new((size / 16.0).max(1.0), if lit { LIT } else { TEXT });
+            let u = size * 0.12;
+            if pad == Pad::View {
+                // Two windows, one over the other.
+                for shift in [-0.5, 0.5] {
+                    painter.rect_stroke(
+                        Rect::from_center_size(
+                            center + vec2(u * shift, u * shift),
+                            vec2(u * 2.0, u * 1.6),
+                        ),
+                        CornerRadius::same(1),
+                        mark,
+                        StrokeKind::Middle,
+                    );
+                }
+            } else {
+                // Three lines.
+                for dy in [-u, 0.0, u] {
+                    painter.line_segment(
+                        [center + vec2(-u * 1.1, dy), center + vec2(u * 1.1, dy)],
+                        mark,
+                    );
+                }
+            }
+        }
+        Pad::Own => {
+            let rect = Rect::from_center_size(center, vec2(size * 1.2, size * 0.8));
+            painter.rect(
+                rect,
+                CornerRadius::same(4),
+                fill_of(lit),
+                Stroke::new(1.5_f32, edge),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                center,
+                Align2::CENTER_CENTER,
+                "PC",
+                semibold(size * 0.38),
+                if lit { LIT } else { MUTED },
+            );
+        }
+    }
+}
+
+/// An Xbox pad from the front, laid out in `rect`, its controls where they
+/// are; `lit`, if any, in white (a direction of the stick on the left
+/// stick, a press on its stick).
+pub fn paint_controller(painter: &egui::Painter, rect: Rect, lit: Option<Pad>) {
+    // Laid out on 300 by 190 units.
+    let s = (rect.width() / 300.0).min(rect.height() / 190.0);
+    let origin = rect.center() - vec2(150.0, 95.0) * s;
+    let at = |x: f32, y: f32| origin + vec2(x, y) * s;
+    let is = |pad: Pad| lit == Some(pad);
+    let corner = |r: f32| (r * s).clamp(0.0, 255.0) as u8;
+    // Shoulders, behind the body: each trigger above its bumper, the bumper a
+    // long bar along the body's top edge; their lower parts hide behind it.
+    for (pad, x0, x1) in [
+        (Pad::LeftTrigger, 64.0, 110.0),
+        (Pad::RightTrigger, 190.0, 236.0),
+    ] {
+        let round = CornerRadius {
+            nw: corner(12.0),
+            ne: corner(12.0),
+            sw: 0,
+            se: 0,
+        };
+        let name_at = at((x0 + x1) / 2.0, 17.0);
+        paint_shoulder(
+            painter,
+            Rect::from_min_max(at(x0, 6.0), at(x1, 36.0)),
+            round,
+            pad.short(),
+            name_at,
+            10.0 * s,
+            is(pad),
+        );
+    }
+    for (pad, x0, x1) in [
+        (Pad::LeftBumper, 48.0, 122.0),
+        (Pad::RightBumper, 178.0, 252.0),
+    ] {
+        let name_at = at((x0 + x1) / 2.0, 35.5);
+        paint_shoulder(
+            painter,
+            Rect::from_min_max(at(x0, 28.0), at(x1, 50.0)),
+            CornerRadius::same(corner(9.0)),
+            pad.short(),
+            name_at,
+            9.0 * s,
+            is(pad),
+        );
+    }
+    // The body: the middle and two grips, an outline pass and a fill pass
+    // so that it reads as one shape.
+    let body = Color32::from_rgb(0x2A, 0x2D, 0x33);
+    let outline = Color32::from_rgb(0x44, 0x48, 0x52);
+    let middle = Rect::from_min_max(at(44.0, 42.0), at(256.0, 134.0));
+    let grips = [(at(76.0, 128.0), 50.0 * s), (at(224.0, 128.0), 50.0 * s)];
+    for (grow, color) in [(1.5, outline), (0.0, body)] {
+        for (center, radius) in grips {
+            painter.circle_filled(center, radius + grow, color);
+        }
+        painter.rect_filled(middle.expand(grow), CornerRadius::same(corner(44.0)), color);
+    }
+    // The left stick (and what is lit of it), the cross, the right stick.
+    let left_stick = match lit {
+        Some(
+            p @ (Pad::StickUp
+            | Pad::StickDown
+            | Pad::StickLeft
+            | Pad::StickRight
+            | Pad::LeftStickClick),
+        ) => Some(p),
+        _ => None,
+    };
+    let both = is(Pad::BothStickClicks);
+    paint_stick(
+        painter,
+        at(86.0, 72.0),
+        34.0 * s,
+        left_stick.or(both.then_some(Pad::LeftStickClick)),
+        left_stick.is_some() || both,
+    );
+    let arm = lit.filter(|p| matches!(p, Pad::Up | Pad::Down | Pad::Left | Pad::Right));
+    paint_cross(painter, at(118.0, 112.0), 30.0 * s, arm, arm.is_some());
+    let right = is(Pad::RightStickClick) || both;
+    paint_stick(
+        painter,
+        at(184.0, 112.0),
+        34.0 * s,
+        right.then_some(Pad::RightStickClick),
+        right,
+    );
+    // The face buttons.
+    for (pad, x, y) in [
+        (Pad::Y, 222.0, 52.0),
+        (Pad::X, 203.0, 71.0),
+        (Pad::B, 241.0, 71.0),
+        (Pad::A, 222.0, 90.0),
+    ] {
+        pad_glyph(painter, at(x, y), 18.0 * s, pad, is(pad));
+    }
+    // Vista, Menú, the Xbox button (a sphere with its cross, no letter) and
+    // Compartir: no key works those two.
+    pad_glyph(painter, at(130.0, 72.0), 15.0 * s, Pad::View, is(Pad::View));
+    pad_glyph(painter, at(170.0, 72.0), 15.0 * s, Pad::Menu, is(Pad::Menu));
+    let xbox = at(150.0, 50.0);
+    painter.circle(
+        xbox,
+        10.0 * s,
+        Color32::from_rgb(0x3A, 0x3E, 0x47),
+        Stroke::new(1.5_f32, BUTTON_EDGE),
+    );
+    let cross = Stroke::new((1.6 * s).max(1.0), MUTED);
+    let d = 4.6 * s;
+    painter.line_segment([xbox + vec2(-d, -d), xbox + vec2(d, d)], cross);
+    painter.line_segment([xbox + vec2(-d, d), xbox + vec2(d, -d)], cross);
+    painter.rect(
+        Rect::from_center_size(at(150.0, 90.0), vec2(12.0 * s, 7.0 * s)),
+        CornerRadius::same(2),
+        BUTTON,
+        Stroke::new(1.0_f32, BUTTON_EDGE),
+        StrokeKind::Inside,
+    );
 }
 
 /// `a` turned toward `b` by `t` (0 to 1).

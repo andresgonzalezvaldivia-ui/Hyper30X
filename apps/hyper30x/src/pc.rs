@@ -154,6 +154,33 @@ pub fn commit_limit() -> Option<u64> {
     None
 }
 
+/// The bytes the paging files of `entries` hold from the start (their
+/// initial sizes), when each is set by size; none while Windows manages them
+/// or for a file of a size Windows picks.
+pub fn planned_initial(entries: &[String]) -> Option<u64> {
+    if entries.is_empty() || automatic(entries) {
+        return None;
+    }
+    let mut total = 0u64;
+    for entry in entries {
+        let initial: u64 = entry.split(' ').nth(1)?.parse().ok()?;
+        if initial == 0 {
+            return None;
+        }
+        total += initial << 20;
+    }
+    Some(total)
+}
+
+/// Whether the paging files Windows will start with (`entries`) hold more
+/// than those it has now (`commit`, RAM and paging files together, less
+/// `memory`, the RAM) by more than a GB: set by the setup, they count only
+/// from the next start of Windows.
+pub fn restart_pending(entries: &[String], commit: u64, memory: u64) -> bool {
+    planned_initial(entries)
+        .is_some_and(|planned| planned > commit.saturating_sub(memory) + (1 << 30))
+}
+
 /// The paging files Windows starts with (the trial's, in a trial).
 pub fn paging_files() -> Result<Vec<String>, String> {
     #[cfg(windows)]
@@ -482,6 +509,22 @@ mod tests {
         assert_eq!(entry('d', 1, 2), r"D:\pagefile.sys 1 2");
         assert!(set_paging_files(&[]).is_err());
         assert!(set_paging_files(&["x".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn a_paging_file_set_but_not_started_asks_for_a_restart() {
+        let fixed = [entry('D', 49152, 65536)];
+        assert_eq!(planned_initial(&fixed), Some(48 * GB));
+        // 32 GB of RAM and the managed file of 24 GB still in use: restart.
+        assert!(restart_pending(&fixed, 56 * GB, 32 * GB));
+        // After the restart: 32 + 48.
+        assert!(!restart_pending(&fixed, 80 * GB, 32 * GB));
+        // Windows managing them, or a size it picks: nothing to tell.
+        let managed = [AUTOMATIC.to_owned()];
+        assert_eq!(planned_initial(&managed), None);
+        assert!(!restart_pending(&managed, 40 * GB, 32 * GB));
+        assert_eq!(planned_initial(&[entry('C', 0, 0)]), None);
+        assert_eq!(planned_initial(&[]), None);
     }
 
     #[test]

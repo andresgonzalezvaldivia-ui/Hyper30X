@@ -29,6 +29,135 @@ impl Group {
     }
 }
 
+/// A control of the Xbox pad: the one an action works, as the launcher
+/// shows the keys (by control, not by action). What the input code does is
+/// `hyper30x-hle`'s `gameinput::controls`; a test there keeps the two alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Pad {
+    A,
+    B,
+    X,
+    Y,
+    LeftTrigger,
+    RightTrigger,
+    LeftBumper,
+    RightBumper,
+    Up,
+    Down,
+    Left,
+    Right,
+    StickUp,
+    StickDown,
+    StickLeft,
+    StickRight,
+    LeftStickClick,
+    RightStickClick,
+    /// Both sticks pressed at once.
+    BothStickClicks,
+    View,
+    Menu,
+    /// Nothing on the pad: Hyper30X's own (the set of keys, the mouse).
+    Own,
+}
+
+impl Pad {
+    /// In the order the launcher lists them.
+    pub const ALL: [Pad; 22] = [
+        Pad::A,
+        Pad::B,
+        Pad::X,
+        Pad::Y,
+        Pad::LeftTrigger,
+        Pad::RightTrigger,
+        Pad::LeftBumper,
+        Pad::RightBumper,
+        Pad::Up,
+        Pad::Down,
+        Pad::Left,
+        Pad::Right,
+        Pad::StickUp,
+        Pad::StickDown,
+        Pad::StickLeft,
+        Pad::StickRight,
+        Pad::LeftStickClick,
+        Pad::RightStickClick,
+        Pad::BothStickClicks,
+        Pad::View,
+        Pad::Menu,
+        Pad::Own,
+    ];
+
+    /// What is printed on it, or its sign.
+    pub fn short(self) -> &'static str {
+        match self {
+            Pad::A => "A",
+            Pad::B => "B",
+            Pad::X => "X",
+            Pad::Y => "Y",
+            Pad::LeftTrigger => "LT",
+            Pad::RightTrigger => "RT",
+            Pad::LeftBumper => "LB",
+            Pad::RightBumper => "RB",
+            Pad::Up | Pad::StickUp => "↑",
+            Pad::Down | Pad::StickDown => "↓",
+            Pad::Left | Pad::StickLeft => "←",
+            Pad::Right | Pad::StickRight => "→",
+            Pad::LeftStickClick => "L3",
+            Pad::RightStickClick => "R3",
+            Pad::BothStickClicks => "L3+R3",
+            Pad::View => "Vista",
+            Pad::Menu => "Menú",
+            Pad::Own => "PC",
+        }
+    }
+
+    /// Its name on the pad.
+    pub fn name(self) -> &'static str {
+        match self {
+            Pad::A => "Botón A",
+            Pad::B => "Botón B",
+            Pad::X => "Botón X",
+            Pad::Y => "Botón Y",
+            Pad::LeftTrigger => "Gatillo izquierdo",
+            Pad::RightTrigger => "Gatillo derecho",
+            Pad::LeftBumper => "Parachoques izquierdo",
+            Pad::RightBumper => "Parachoques derecho",
+            Pad::Up => "Cruceta arriba",
+            Pad::Down => "Cruceta abajo",
+            Pad::Left => "Cruceta izquierda",
+            Pad::Right => "Cruceta derecha",
+            Pad::StickUp => "Stick izquierdo arriba",
+            Pad::StickDown => "Stick izquierdo abajo",
+            Pad::StickLeft => "Stick izquierdo a la izquierda",
+            Pad::StickRight => "Stick izquierdo a la derecha",
+            Pad::LeftStickClick => "Pulsar el stick izquierdo",
+            Pad::RightStickClick => "Pulsar el stick derecho",
+            Pad::BothStickClicks => "Pulsar los dos sticks",
+            Pad::View => "Vista",
+            Pad::Menu => "Menú",
+            Pad::Own => "Del emulador",
+        }
+    }
+
+    /// What it is for on an Xbox, in general.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Pad::A => "Aceptar / saltar",
+            Pad::B => "Cancelar / atrás",
+            Pad::X => "Acción secundaria",
+            Pad::Y => "Acción especial",
+            Pad::LeftTrigger | Pad::RightTrigger => "Gatillo",
+            Pad::LeftBumper | Pad::RightBumper => "Parachoques",
+            Pad::Up | Pad::Down | Pad::Left | Pad::Right => "Seleccionar opciones",
+            Pad::StickUp | Pad::StickDown | Pad::StickLeft | Pad::StickRight => "Stick izquierdo",
+            Pad::LeftStickClick | Pad::RightStickClick | Pad::BothStickClicks => "L3 / R3",
+            Pad::View => "Abrir menú",
+            Pad::Menu => "Opciones",
+            Pad::Own => "No es del mando",
+        }
+    }
+}
+
 /// One rebindable action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Action {
@@ -39,6 +168,8 @@ pub struct Action {
     pub group: Group,
     /// GTA V's PC key.
     pub default: u8,
+    /// The control of the pad it works.
+    pub pad: Pad,
 }
 
 pub mod vk {
@@ -64,12 +195,19 @@ pub mod vk {
     pub const LMENU: u8 = 0xA4;
 }
 
-const fn action(id: &'static str, label: &'static str, group: Group, default: u8) -> Action {
+const fn action(
+    id: &'static str,
+    label: &'static str,
+    group: Group,
+    default: u8,
+    pad: Pad,
+) -> Action {
     Action {
         id,
         label,
         group,
         default,
+        pad,
     }
 }
 
@@ -77,65 +215,191 @@ use Group::{Always, OnFoot, Vehicle};
 
 /// Every action, in the order the launcher lists them.
 pub const ACTIONS: &[Action] = &[
-    action("avanzar", "Avanzar", OnFoot, b'W'),
-    action("retroceder", "Retroceder", OnFoot, b'S'),
-    action("izquierda", "Izquierda", OnFoot, b'A'),
-    action("derecha", "Derecha", OnFoot, b'D'),
-    action("disparar", "Disparar", OnFoot, vk::MOUSE_LEFT),
-    action("apuntar", "Apuntar", OnFoot, vk::MOUSE_RIGHT),
-    action("correr", "Correr", OnFoot, vk::LSHIFT),
-    action("saltar", "Saltar", OnFoot, vk::SPACE),
-    action("recargar", "Recargar / golpe", OnFoot, b'R'),
-    action("subir", "Subir al vehículo", OnFoot, b'F'),
-    action("cubrirse", "Cubrirse", OnFoot, b'Q'),
-    action("sigilo", "Sigilo", OnFoot, vk::LCONTROL),
-    action("mirar_atras", "Mirar atrás", OnFoot, b'C'),
-    action("interactuar", "Interactuar", OnFoot, b'E'),
-    action("radar", "Radar / personajes", OnFoot, b'Z'),
-    action("acelerar", "Acelerar", Vehicle, b'W'),
-    action("frenar", "Frenar / marcha atrás", Vehicle, b'S'),
-    action("girar_izquierda", "Girar a la izquierda", Vehicle, b'A'),
-    action("girar_derecha", "Girar a la derecha", Vehicle, b'D'),
-    action("freno_mano", "Freno de mano", Vehicle, vk::SPACE),
-    action("impulso", "Pedalear / impulso", Vehicle, vk::LSHIFT),
-    action("camara_cine", "Cámara cinemática", Vehicle, b'R'),
-    action("bajar", "Bajar del vehículo", Vehicle, b'F'),
-    action("claxon", "Claxon", Vehicle, b'E'),
-    action("luces", "Luces", Vehicle, b'H'),
-    action("radio", "Radio", Vehicle, b'Q'),
-    action("mirar_atras_vehiculo", "Mirar atrás", Vehicle, b'C'),
-    action("disparar_vehiculo", "Disparar", Vehicle, vk::MOUSE_LEFT),
-    action("apuntar_vehiculo", "Apuntar", Vehicle, vk::MOUSE_RIGHT),
-    action("habilidad", "Habilidad especial", Always, vk::CAPITAL),
-    action("pausa", "Pausa", Always, vk::ESC),
-    action("pausa_p", "Pausa (otra tecla)", Always, b'P'),
-    action("mapa", "Mapa", Always, b'M'),
-    action("camara", "Cambiar cámara", Always, b'V'),
-    action("armas", "Rueda de armas", Always, vk::TAB),
-    action("telefono", "Teléfono / arriba", Always, vk::UP),
-    action("abajo", "Abajo", Always, vk::DOWN),
-    action("izquierda_menu", "Izquierda en menús", Always, vk::LEFT),
-    action("derecha_menu", "Derecha en menús", Always, vk::RIGHT),
-    action("aceptar", "Aceptar", Always, vk::ENTER),
-    action("volver", "Volver", Always, vk::BACK),
+    action("avanzar", "Avanzar", OnFoot, b'W', Pad::StickUp),
+    action("retroceder", "Retroceder", OnFoot, b'S', Pad::StickDown),
+    action("izquierda", "Izquierda", OnFoot, b'A', Pad::StickLeft),
+    action("derecha", "Derecha", OnFoot, b'D', Pad::StickRight),
+    action(
+        "disparar",
+        "Disparar",
+        OnFoot,
+        vk::MOUSE_LEFT,
+        Pad::RightTrigger,
+    ),
+    action(
+        "apuntar",
+        "Apuntar",
+        OnFoot,
+        vk::MOUSE_RIGHT,
+        Pad::LeftTrigger,
+    ),
+    action("correr", "Correr", OnFoot, vk::LSHIFT, Pad::A),
+    action("saltar", "Saltar", OnFoot, vk::SPACE, Pad::X),
+    action("recargar", "Recargar / golpe", OnFoot, b'R', Pad::B),
+    action("subir", "Subir al vehículo", OnFoot, b'F', Pad::Y),
+    action("cubrirse", "Cubrirse", OnFoot, b'Q', Pad::RightBumper),
+    action(
+        "sigilo",
+        "Sigilo",
+        OnFoot,
+        vk::LCONTROL,
+        Pad::LeftStickClick,
+    ),
+    action(
+        "mirar_atras",
+        "Mirar atrás",
+        OnFoot,
+        b'C',
+        Pad::RightStickClick,
+    ),
+    action("interactuar", "Interactuar", OnFoot, b'E', Pad::Right),
+    action("radar", "Radar / personajes", OnFoot, b'Z', Pad::Down),
+    action("acelerar", "Acelerar", Vehicle, b'W', Pad::RightTrigger),
+    action(
+        "frenar",
+        "Frenar / marcha atrás",
+        Vehicle,
+        b'S',
+        Pad::LeftTrigger,
+    ),
+    action(
+        "girar_izquierda",
+        "Girar a la izquierda",
+        Vehicle,
+        b'A',
+        Pad::StickLeft,
+    ),
+    action(
+        "girar_derecha",
+        "Girar a la derecha",
+        Vehicle,
+        b'D',
+        Pad::StickRight,
+    ),
+    action(
+        "freno_mano",
+        "Freno de mano",
+        Vehicle,
+        vk::SPACE,
+        Pad::RightBumper,
+    ),
+    action("impulso", "Pedalear / impulso", Vehicle, vk::LSHIFT, Pad::A),
+    action("camara_cine", "Cámara cinemática", Vehicle, b'R', Pad::B),
+    action("bajar", "Bajar del vehículo", Vehicle, b'F', Pad::Y),
+    action("claxon", "Claxon", Vehicle, b'E', Pad::LeftStickClick),
+    action("luces", "Luces", Vehicle, b'H', Pad::Right),
+    action("radio", "Radio", Vehicle, b'Q', Pad::Left),
+    action(
+        "mirar_atras_vehiculo",
+        "Mirar atrás",
+        Vehicle,
+        b'C',
+        Pad::RightStickClick,
+    ),
+    action(
+        "disparar_vehiculo",
+        "Disparar",
+        Vehicle,
+        vk::MOUSE_LEFT,
+        Pad::RightBumper,
+    ),
+    action(
+        "apuntar_vehiculo",
+        "Apuntar",
+        Vehicle,
+        vk::MOUSE_RIGHT,
+        Pad::LeftBumper,
+    ),
+    action(
+        "habilidad",
+        "Habilidad especial",
+        Always,
+        vk::CAPITAL,
+        Pad::BothStickClicks,
+    ),
+    action("pausa", "Pausa", Always, vk::ESC, Pad::Menu),
+    action("pausa_p", "Pausa (otra tecla)", Always, b'P', Pad::Menu),
+    action("mapa", "Mapa", Always, b'M', Pad::Menu),
+    action("camara", "Cambiar cámara", Always, b'V', Pad::View),
+    action("armas", "Rueda de armas", Always, vk::TAB, Pad::LeftBumper),
+    action("telefono", "Teléfono / arriba", Always, vk::UP, Pad::Up),
+    action("abajo", "Abajo", Always, vk::DOWN, Pad::Down),
+    action(
+        "izquierda_menu",
+        "Izquierda en menús",
+        Always,
+        vk::LEFT,
+        Pad::Left,
+    ),
+    action(
+        "derecha_menu",
+        "Derecha en menús",
+        Always,
+        vk::RIGHT,
+        Pad::Right,
+    ),
+    action("aceptar", "Aceptar", Always, vk::ENTER, Pad::A),
+    action("volver", "Volver", Always, vk::BACK, Pad::B),
     action(
         "mirar_atras_raton",
         "Mirar atrás (ratón)",
         Always,
         vk::MOUSE_MIDDLE,
+        Pad::RightStickClick,
     ),
-    action("cambiar_modo", "Cambiar a pie / vehículo", Always, vk::F2),
+    action(
+        "cambiar_modo",
+        "Cambiar a pie / vehículo",
+        Always,
+        vk::F2,
+        Pad::Own,
+    ),
     action(
         "soltar_raton",
         "Soltar / bloquear el ratón",
         Always,
         vk::RCONTROL,
+        Pad::Own,
     ),
 ];
 
 /// The action with this id.
 pub fn find(id: &str) -> Option<&'static Action> {
     ACTIONS.iter().find(|a| a.id == id)
+}
+
+/// The keys of `group` by the control of the pad each works, in the pad's
+/// order: `Stick izq. ↑W ↓S ←A →D · A Shift izq. · B R · …` (the emulator's
+/// own keys left out).
+pub fn by_control(bindings: &Bindings, group: Group) -> Vec<String> {
+    let mut stick = Vec::new();
+    let mut parts = Vec::new();
+    for pad in Pad::ALL {
+        if pad == Pad::Own {
+            continue;
+        }
+        let keys: Vec<String> = bindings
+            .iter()
+            .filter(|(a, _)| a.group == group && a.pad == pad)
+            .map(|(_, key)| key_label(key))
+            .collect();
+        if keys.is_empty() {
+            continue;
+        }
+        match pad {
+            Pad::StickUp | Pad::StickDown | Pad::StickLeft | Pad::StickRight => {
+                stick.push(format!("{}{}", pad.short(), keys.join("/")))
+            }
+            Pad::Up | Pad::Down | Pad::Left | Pad::Right => {
+                parts.push(format!("Cruceta {} {}", pad.short(), keys.join(", ")))
+            }
+            _ => parts.push(format!("{} {}", pad.short(), keys.join(", "))),
+        }
+    }
+    if !stick.is_empty() {
+        parts.insert(0, format!("Stick izq. {}", stick.join(" ")));
+    }
+    parts
 }
 
 /// Named keys: saved name and what the launcher shows.
@@ -339,6 +603,42 @@ mod tests {
         assert_eq!(parse_key(" f2 "), Some(vk::F2));
         assert_eq!(parse_key("num7"), Some(0x67));
         assert_eq!(parse_key("nada"), None);
+    }
+
+    #[test]
+    fn the_keys_read_as_the_pads_controls() {
+        let b = Bindings::default();
+        let on_foot = by_control(&b, Group::OnFoot);
+        assert_eq!(on_foot[0], "Stick izq. ↑W ↓S ←A →D");
+        assert!(on_foot.contains(&"A Shift izq.".to_owned()), "{on_foot:?}");
+        assert!(on_foot.contains(&"X Espacio".to_owned()), "{on_foot:?}");
+        assert!(
+            on_foot.contains(&"RT Clic izquierdo".to_owned()),
+            "{on_foot:?}"
+        );
+        let vehicle = by_control(&b, Group::Vehicle);
+        assert!(vehicle.contains(&"RT W".to_owned()), "{vehicle:?}");
+        assert!(
+            vehicle.contains(&"RB Espacio, Clic izquierdo".to_owned()),
+            "{vehicle:?}"
+        );
+        let always = by_control(&b, Group::Always);
+        assert!(always.contains(&"Menú Esc, P, M".to_owned()), "{always:?}");
+        assert!(
+            always.contains(&"Cruceta ↑ Flecha arriba".to_owned()),
+            "{always:?}"
+        );
+        // The emulator's own keys are no control of the pad.
+        assert!(
+            !always
+                .iter()
+                .any(|p| p.contains("F2") || p.contains("Ctrl der.")),
+            "{always:?}"
+        );
+        // Every control the launcher lists has a name and a sign.
+        for pad in Pad::ALL {
+            assert!(!pad.name().is_empty() && !pad.short().is_empty());
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@ descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
 Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
 [Empezar](#empezar).
 
-## Estado (2026-11-27, versión 0.9.0)
+## Estado (2026-11-28, versión 1.0.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -112,10 +112,14 @@ En la ventana de escritorio:
     ajustes y la última entrada de `crashes.log`) se copia al portapapeles;
     **Copiar informe** lo vuelve a copiar y, tras un cierre de la GPU,
     **Reintentar en modo seguro** lo lanza con el perfil seguro.
-- **Teclas**: todas las teclas, con las de GTA V en PC por defecto. Haz clic en
-  una y pulsa la nueva; para un botón del ratón, haz clic con él sobre la
-  tecla. Clic derecho la devuelve a la de GTA V. También la sensibilidad y la
-  inversión del ratón.
+- **Teclas**: como el mando de Xbox. Arriba, el mando dibujado (se ilumina el
+  control que miras o cambias); debajo, una fila por control (A, B, X, Y,
+  gatillos, parachoques, cruceta, sticks, Vista y Menú) con la tecla o el
+  botón del ratón que lo hace a pie, en vehículo y siempre (por defecto, las
+  de GTA V en PC). Haz clic en una y pulsa la nueva; para un botón del ratón,
+  haz clic con él encima. Clic derecho la devuelve a la de GTA V. Una tecla
+  repetida se marca con el control con el que choca. También la sensibilidad
+  y la inversión del ratón (el stick derecho).
 - **Versiones**: qué trae cada versión.
 - **Ajustes**: si se abre en Big Picture, y dónde están el archivo de
   ajustes, la caché y las partidas.
@@ -188,14 +192,29 @@ reinicia nada y Windows no pide permiso.
 Con un mando XInput se usa el mando. El juego ve siempre **un solo mando**,
 alimentado a la vez por el teclado, el ratón y cualquier mando conectado
 (`HYPER30X_ONE_PAD=0` lo desactiva). El teclado y el ratón siguen el esquema
-de **GTA V en PC**; estas son las teclas por defecto, que puedes cambiar en el
-lanzador (**Teclas**) o en `[teclas]` del archivo de ajustes:
+de **GTA V en PC**. Estas son las teclas por defecto de cada control del mando
+de Xbox, que puedes cambiar en el lanzador (**Teclas**) o en `[teclas]` del
+archivo de ajustes:
 
-| | Tecla → botón del mando |
-|--|--|
-| A pie | WASD mover · ratón cámara · clic izq. RT (disparar) · clic der. LT (apuntar) · Shift A (correr) · Espacio X (saltar) · R B (recargar) · F Y (subir al vehículo) · Q RB (cubrirse) · Ctrl izq. L3 (sigilo) · C / clic central R3 (mirar atrás) · E cruceta derecha (interactuar) · Z cruceta abajo (radar, personajes) |
-| Vehículo | W RT (acelerar) · S LT (frenar, marcha atrás) · A/D girar · Espacio RB (freno de mano) · Shift A (pedalear, impulso) · R B (cámara cinemática) · F Y (bajar) · E L3 (claxon) · H cruceta derecha (luces) · Q cruceta izquierda (radio) · clic izq. RB / clic der. LB (disparar desde el vehículo) |
-| Siempre | Bloq Mayús L3+R3 (habilidad especial) · Esc, P, M Menú · V View (cámara) · Tab LB (rueda de armas) · flechas cruceta (teléfono) · Enter A · Retroceso B · F2 cambia a pie / vehículo |
+| Control del mando | A pie | Vehículo | Siempre |
+|---|---|---|---|
+| A | Shift izq. | Shift izq. | Enter |
+| B | R | R | Retroceso |
+| X | Espacio | | |
+| Y | F | F | |
+| LT (gatillo izquierdo) | Clic derecho | S | |
+| RT (gatillo derecho) | Clic izquierdo | W | |
+| LB (parachoques izquierdo) | | Clic derecho | Tab |
+| RB (parachoques derecho) | Q | Espacio, clic izquierdo | |
+| Cruceta ↑ / ↓ / ← / → | ↓ Z · → E | ← Q · → H | las flechas |
+| Stick izquierdo | W A S D | A, D | |
+| L3 / R3 | Ctrl izq. / C | E / C | R3: clic central |
+| L3 + R3 | | | Bloq Mayús |
+| Vista / Menú | | | V / Esc, P, M |
+| Stick derecho | el ratón | el ratón | |
+
+**F2** cambia el esquema a pie / vehículo y **Ctrl derecho** suelta el ratón;
+no son del mando.
 
 - **Ratón**: dentro del juego es la cámara; el cursor se oculta y no sale de
   la ventana. **Ctrl derecho** lo suelta y, al pulsarlo otra vez, lo vuelve a

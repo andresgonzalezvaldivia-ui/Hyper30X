@@ -96,6 +96,8 @@ mod adlx {
         (0..=2).contains(&result)
     }
 
+    /// What `GetProcAddress` gives.
+    type Export = unsafe extern "system" fn() -> isize;
     type QueryFullVersion = unsafe extern "C" fn(*mut u64) -> i32;
     type Initialize = unsafe extern "C" fn(u64, *mut *mut c_void) -> i32;
     type Terminate = unsafe extern "C" fn() -> i32;
@@ -165,11 +167,11 @@ mod adlx {
                 return Err("amdadlx64.dll sin las funciones de ADLX".to_owned());
             };
             // SAFETY: the exports have these C signatures (ADLX.h).
-            let (query, init, terminate): (QueryFullVersion, Initialize, Terminate) = unsafe {
+            let (query, init, terminate) = unsafe {
                 (
-                    std::mem::transmute(query),
-                    std::mem::transmute(init),
-                    std::mem::transmute(terminate),
+                    std::mem::transmute::<Export, QueryFullVersion>(query),
+                    std::mem::transmute::<Export, Initialize>(init),
+                    std::mem::transmute::<Export, Terminate>(terminate),
                 )
             };
             let mut version = 0u64;

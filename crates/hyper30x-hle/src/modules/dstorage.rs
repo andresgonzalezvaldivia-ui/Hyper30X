@@ -318,6 +318,157 @@ struct Files {
     first: std::fs::File,
     others: Box<[OnceLock<Option<std::fs::File>>]>,
     io: Io,
+    /// The reads of its disk at a time, if they are held to a few ([`Gate`]).
+    gate: Option<&'static Gate>,
+}
+
+/// At most so many reads of a disk at a time; the others wait their turn.
+///
+/// The workers are as many as the logical processors (32 on a Ryzen 9
+/// 5950X), and each reads its request's source and then inflates it. On a
+/// disk with a head (a hard disk), 32 reads of 32 places at once keep the
+/// head going back and forth between them, and the disk gives a fraction of
+/// what it gives reading one place after another: the title's loading read
+/// its archives from such a disk at that pace. Held to a few reads at a
+/// time, the head moves less; the inflating stays on every worker.
+struct Gate {
+    most: usize,
+    reading: Mutex<usize>,
+    free: Condvar,
+}
+
+impl Gate {
+    /// Runs `read` once fewer than `most` reads of this disk are running.
+    fn pass<R>(&self, read: impl FnOnce() -> R) -> R {
+        {
+            let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+            while *reading >= self.most {
+                reading = self.free.wait(reading).unwrap_or_else(|e| e.into_inner());
+            }
+            *reading += 1;
+        }
+        let out = read();
+        *self.reading.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        self.free.notify_one();
+        out
+    }
+}
+
+/// The reads at a time of a disk that seeks with `HYPER30X_DSTORAGE_READS=seek`.
+const SEEKING_READS: usize = 2;
+
+/// The reads at a time of the disk of drive `letter` (`HYPER30X_DSTORAGE_READS`:
+/// unset or 0, no limit, as before; `seek`, [`SEEKING_READS`] on a disk that
+/// seeks and no limit on another; `n`, `n` on every disk).
+///
+/// Off until measured in a loading: a hard disk's own queue (NCQ) orders
+/// many waiting reads by where they lie, and for the title's reads (up to a
+/// megabyte each, from many places) more of them waiting can serve it
+/// better than two.
+fn reads_at_a_time(asked: Option<&str>, seeks: Option<bool>) -> Option<usize> {
+    match asked.map(str::trim) {
+        Some("seek") => (seeks == Some(true)).then_some(SEEKING_READS),
+        Some(n) => n.parse::<usize>().ok().filter(|&n| n > 0),
+        None => None,
+    }
+}
+
+/// The gate of the disk `file` is on, if its reads are held to a few: one a
+/// drive, made and told of once.
+fn gate_for(file: &std::fs::File) -> Option<&'static Gate> {
+    static GATES: Mutex<BTreeMap<char, Option<&'static Gate>>> = Mutex::new(BTreeMap::new());
+    let letter = drive_of(file)?;
+    let mut gates = GATES.lock().unwrap_or_else(|e| e.into_inner());
+    *gates.entry(letter).or_insert_with(|| {
+        let seeks = seeks(letter);
+        let most = reads_at_a_time(std::env::var("HYPER30X_DSTORAGE_READS").ok().as_deref(), seeks)?;
+        tracing::info!(
+            drive = %letter,
+            ?seeks,
+            most,
+            "dstorage: reads of this disk held to a few at a time (HYPER30X_DSTORAGE_READS; 0: no limit)"
+        );
+        Some(&*Box::leak(Box::new(Gate {
+            most,
+            reading: Mutex::new(0),
+            free: Condvar::new(),
+        })))
+    })
+}
+
+/// The drive letter `file` is on.
+fn drive_of(file: &std::fs::File) -> Option<char> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+    let mut path = [0u16; 512];
+    // SAFETY: an open file and room for its path (0: as a DOS path).
+    let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), path.as_mut_ptr(), path.len() as u32, 0) };
+    let path = String::from_utf16_lossy(path.get(..len as usize)?);
+    // `\\?\D:\...`.
+    let mut chars = path.trim_start_matches(r"\\?\").chars();
+    let letter = chars.next()?.to_ascii_uppercase();
+    (letter.is_ascii_alphabetic() && chars.next() == Some(':')).then_some(letter)
+}
+
+/// Whether the disk of drive `letter` seeks (has a head), as the system
+/// says (`IncursSeekPenalty`); `None` when it does not say.
+fn seeks(letter: char) -> Option<bool> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    /// `STORAGE_PROPERTY_QUERY` for `StorageDeviceSeekPenaltyProperty` (7),
+    /// a standard query (0).
+    #[repr(C)]
+    struct Query {
+        property: i32,
+        kind: i32,
+        more: [u8; 4],
+    }
+    /// `DEVICE_SEEK_PENALTY_DESCRIPTOR`.
+    #[repr(C)]
+    struct Penalty {
+        version: u32,
+        size: u32,
+        seeks: u8,
+        _pad: [u8; 3],
+    }
+    /// `CTL_CODE(IOCTL_STORAGE_BASE, 0x500, METHOD_BUFFERED, FILE_ANY_ACCESS)`.
+    const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+    let volume: Vec<u16> = format!(r"\\.\{letter}:").encode_utf16().chain([0]).collect();
+    // SAFETY: a NUL-terminated name; no access asked, only a query.
+    let handle = unsafe {
+        CreateFileW(
+            volume.as_ptr(),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let query = Query { property: 7, kind: 0, more: [0; 4] };
+    let mut answer = Penalty { version: 0, size: 0, seeks: 0, _pad: [0; 3] };
+    let mut got = 0u32;
+    // SAFETY: an open volume, the query and the answer sized as passed.
+    let ok = unsafe {
+        let ok = DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&raw const query).cast(),
+            size_of::<Query>() as u32,
+            (&raw mut answer).cast(),
+            size_of::<Penalty>() as u32,
+            &mut got,
+            std::ptr::null_mut(),
+        ) != 0;
+        CloseHandle(handle);
+        ok
+    };
+    (ok && got >= 9).then_some(answer.seeks != 0)
 }
 
 impl Files {
@@ -328,7 +479,8 @@ impl Files {
             Io::Overlapped => 1,
             Io::Handles | Io::Direct => workers,
         };
-        Files { first, others: (0..others).map(|_| OnceLock::new()).collect(), io }
+        let gate = gate_for(&first);
+        Files { first, others: (0..others).map(|_| OnceLock::new()).collect(), io, gate }
     }
 
     #[cfg(test)]
@@ -336,8 +488,16 @@ impl Files {
         Files::new(std::fs::File::open(path).unwrap(), io)
     }
 
-    /// Reads at `offset`; as [`FileExt::seek_read`].
+    /// Reads at `offset`; as [`FileExt::seek_read`]. On a disk that seeks, a
+    /// few at a time ([`Gate`]).
     fn read_at(&self, out: &mut [u8], offset: u64) -> std::io::Result<usize> {
+        match self.gate {
+            Some(gate) => gate.pass(|| self.read_now(out, offset)),
+            None => self.read_now(out, offset),
+        }
+    }
+
+    fn read_now(&self, out: &mut [u8], offset: u64) -> std::io::Result<usize> {
         use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_NO_BUFFERING, FILE_FLAG_OVERLAPPED};
         let flags = match self.io {
             Io::One | Io::Handles => 0,
@@ -1772,6 +1932,47 @@ mod tests {
     fn call<F: Copy>(object: *mut c_void, slot: usize) -> F {
         // SAFETY: every object here starts with the runtime header.
         method(unsafe { &*object.cast::<Object>() }, slot)
+    }
+
+    #[test]
+    fn a_disk_that_seeks_is_read_a_few_places_at_a_time() {
+        // Unset or 0: no limit, as before.
+        assert_eq!(reads_at_a_time(None, Some(true)), None);
+        assert_eq!(reads_at_a_time(Some("0"), Some(true)), None);
+        // `seek`: a few on a hard disk, no limit on another or on an unknown.
+        assert_eq!(reads_at_a_time(Some("seek"), Some(true)), Some(SEEKING_READS));
+        assert_eq!(reads_at_a_time(Some("seek"), Some(false)), None);
+        assert_eq!(reads_at_a_time(Some("seek"), None), None);
+        // A number: that, everywhere.
+        assert_eq!(reads_at_a_time(Some(" 4 "), Some(false)), Some(4));
+        assert_eq!(reads_at_a_time(Some("x"), Some(true)), None);
+        // The system answers for the system drive, or says nothing.
+        let _ = seeks('C');
+    }
+
+    #[test]
+    fn the_gate_lets_so_many_reads_through_at_once() {
+        let gate = Gate {
+            most: 2,
+            reading: Mutex::new(0),
+            free: Condvar::new(),
+        };
+        let now = AtomicU32::new(0);
+        let most = AtomicU32::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    gate.pass(|| {
+                        let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                        most.fetch_max(n, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(15));
+                        now.fetch_sub(1, Ordering::SeqCst);
+                    })
+                });
+            }
+        });
+        assert_eq!(most.load(Ordering::SeqCst), 2);
+        assert_eq!(*gate.reading.lock().unwrap(), 0);
     }
 
     fn factory() -> *mut c_void {

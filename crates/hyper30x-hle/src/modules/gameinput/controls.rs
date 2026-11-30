@@ -426,4 +426,44 @@ mod tests {
         c.pad(&keys(b"G"), Mouse::default());
         assert!(!c.vehicle);
     }
+
+    /// The launcher lists the keys by the control of the pad each action
+    /// works (`hyper30x_core::keys::Pad`): what it shows must be what is
+    /// done here.
+    #[test]
+    fn the_launcher_shows_each_action_on_the_control_it_works() {
+        use hyper30x_core::keys::{ACTIONS, Pad};
+        for action in ACTIONS {
+            let out = OUTPUTS
+                .iter()
+                .find(|(id, _)| *id == action.id)
+                .map_or(Out::Nothing, |&(_, out)| out);
+            let pad = match out {
+                Out::Buttons(b) if b == A => Pad::A,
+                Out::Buttons(b) if b == B => Pad::B,
+                Out::Buttons(b) if b == X => Pad::X,
+                Out::Buttons(b) if b == Y => Pad::Y,
+                Out::Buttons(b) if b == LEFT_SHOULDER => Pad::LeftBumper,
+                Out::Buttons(b) if b == RIGHT_SHOULDER => Pad::RightBumper,
+                Out::Buttons(b) if b == UP => Pad::Up,
+                Out::Buttons(b) if b == DOWN => Pad::Down,
+                Out::Buttons(b) if b == LEFT => Pad::Left,
+                Out::Buttons(b) if b == RIGHT => Pad::Right,
+                Out::Buttons(b) if b == LEFT_STICK => Pad::LeftStickClick,
+                Out::Buttons(b) if b == RIGHT_STICK => Pad::RightStickClick,
+                Out::Buttons(b) if b == LEFT_STICK | RIGHT_STICK => Pad::BothStickClicks,
+                Out::Buttons(b) if b == VIEW => Pad::View,
+                Out::Buttons(b) if b == MENU => Pad::Menu,
+                Out::Buttons(b) => panic!("{}: buttons {b:#x} the launcher has no control for", action.id),
+                Out::StickY(v) if v > 0.0 => Pad::StickUp,
+                Out::StickY(_) => Pad::StickDown,
+                Out::StickX(v) if v > 0.0 => Pad::StickRight,
+                Out::StickX(_) => Pad::StickLeft,
+                Out::LeftTrigger => Pad::LeftTrigger,
+                Out::RightTrigger => Pad::RightTrigger,
+                Out::Nothing => Pad::Own,
+            };
+            assert_eq!(action.pad, pad, "{}", action.id);
+        }
+    }
 }

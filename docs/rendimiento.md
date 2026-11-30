@@ -51,6 +51,38 @@ desde la 0.6.0 un 65 %. Preparar en la CPU sigue en 52 ms, la GPU en 6 y las
 copias de vuelta en 23-24: el cuello sigue siendo el procesador con la
 memoria.
 
+## Dónde se va un frame pesado (1.0)
+
+En los frames de unos 4.500 draws (65-72 ms) el camino que manda es el hilo
+que prepara las entregas (`HYPER30X_ASYNC_SUBMIT`): trabaja unos 65 ms por
+frame, los hilos del juego lo esperan unos 33 ms en cada present y la GPU
+está parada la mitad del tiempo ("the card about 50% busy… idle behind
+us"). Sus 65 ms:
+
+| Parte | ms por frame |
+|---|---|
+| Refrescos de las copias (unos 17.500, el 95 % sin nada que copiar) | 18-20 |
+| Copias en la memoria de la GPU | 12-13 |
+| Copias y rellenos de las listas | 5-6 |
+| Preguntas al write-watch | 6,7 |
+| Bytes del juego bajo escrituras de vuelos | 3-4 |
+
+Probado en partida con `HYPER30X_AB` (fases alternas de 20 s en la misma
+escena, run ab1): ocho hilos para los refrescos en vez de seis
+(`HYPER30X_WIDE_THREADS=8`) y las preguntas al write-watch repartidas en
+hilos (`HYPER30X_ASK_SPREAD=1`). Ninguno salió del ruido: la escena cambia
+mucho entre fases (de 470 a 2.800 draws) y con 1,5 GB de RAM libre el juego
+se paraba a ratos. Quedan sin cambiar.
+
+El perfilador de pilas (`HYPER30X_PROFILE`) cerró una partida a los 518 s:
+su hilo, que suspende los demás para leer sus pilas, leyó una tabla de
+Windows a medias. Para medir, mejor las líneas de cada 5 s del registro.
+
+Lo siguiente con más pinta, por lo que midió el fork de fxceless sobre su
+propio árbol: la pasada de texturas en un hilo suyo (+40 % allí; aquí son
+6-8 ms del frame que hoy esperan los hilos del juego) y más sitio para los
+vuelos antes de asentarlos (-11,5 ms de preparar allí).
+
 ## Para pasar de 30 FPS
 
 El emulador no llega solo: cada frame le cuesta a la CPU unos 50-75 ms y 30

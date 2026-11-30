@@ -10,6 +10,22 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "1.0.0",
+        date: "2026-11-30",
+        title: "Ultra V2: las teclas como el mando de Xbox, y más estable",
+        notes: &[
+            "Teclas, nueva: el mando de Xbox dibujado, que ilumina el control que miras o cambias, y una fila por control (A, B, X, Y, gatillos, parachoques, cruceta, sticks, Vista y Menú) con sus teclas a pie, en vehículo y siempre. Una tecla repetida se marca y dice con qué control choca.",
+            "La consola del juego muestra las teclas igual: por control del mando, las tuyas.",
+            "Si el PC no llega al mínimo (32 GB de RAM, unos 10 GB en la tarjeta), Estado del PC lo dice y el informe de cierre también, para saber de un vistazo por qué se cierra en el PC de otro.",
+            "Las partidas guardadas ya no fallan enteras si una versión vieja no se puede borrar (el antivirus o una copia de seguridad la tenían abierta): la más nueva vale igual y la vieja se borra después. Del fork de fxceless.",
+            "Un pipeline que falla al construirse ya no deja esperando para siempre a quien lo pidió, y los dibujos de una entrega partida devuelven sus huecos de descriptores (con HYPER30X_CUT_WAITS=0 se acababan y se perdían dibujos). Del fork de fxceless.",
+            "Estado del PC avisa si el setup cambió la memoria virtual y falta reiniciar Windows para que valga, y si la resolución elegida es más grande que la pantalla (cuesta FPS y no se ve mejor).",
+            "Para ir fluido en un PC como el de pruebas (Ryzen 9 5950X, RX 6950 XT, 32 GB): reiniciar tras el setup, la RAM a su velocidad con D.O.C.P. (3600 con FCLK 1800), la resolución en Automática, AMD Fluid Motion Frames a pantalla completa, y Roblox o el navegador cerrados al jugar (con 1-2 GB libres el juego se para a ratos).",
+            "Medido y descartado por ahora: ocho hilos para los refrescos en vez de seis (HYPER30X_WIDE_THREADS lo cambia) y las preguntas al write-watch repartidas en hilos: nada que saliera del ruido de la escena.",
+            "Sin avisos de clippy: las comprobaciones de GitHub pueden salir en verde.",
+        ],
+    },
+    Release {
         version: "0.9.0",
         date: "2026-11-27",
         title: "Setup, AMD Fluid Motion Frames y un 16 % más de FPS",

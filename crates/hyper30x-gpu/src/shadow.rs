@@ -1504,9 +1504,54 @@ fn spin(there: impl Fn() -> bool) {
     }
 }
 
-/// How many threads are kept for [`wide`].
+/// How many threads are kept for [`wide`]: a quarter of the logical
+/// processors, from 2 to 6; `HYPER30X_WIDE_THREADS` sets it, 1 to 16. Eight
+/// on a Ryzen 9 5950X (a submission's refreshes, 18-20 ms a frame, on six of
+/// its 32) measured nothing that stood out of the scene's own changes (run
+/// ab1, in turn with six: `HYPER30X_AB=20,HYPER30X_WIDE_EXTRA`).
 fn wide_threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get() / 4).clamp(2, 6)
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
+        wide_count(std::env::var("HYPER30X_WIDE_THREADS").ok().as_deref(), logical)
+    })
+}
+
+/// [`wide_threads`] for a setting and a number of logical processors.
+fn wide_count(asked: Option<&str>, logical: usize) -> usize {
+    match asked.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(n) => n.clamp(1, 16),
+        None => (logical / 4).clamp(2, 6),
+    }
+}
+
+#[cfg(test)]
+mod wide_count_tests {
+    #[test]
+    fn a_quarter_of_the_processors_from_two_to_six() {
+        use super::wide_count;
+        assert_eq!(wide_count(None, 32), 6);
+        assert_eq!(wide_count(None, 16), 4);
+        assert_eq!(wide_count(None, 4), 2);
+        assert_eq!(wide_count(Some("8"), 32), 8);
+        assert_eq!(wide_count(Some(" 12 "), 8), 12);
+        assert_eq!(wide_count(Some("0"), 32), 1);
+        assert_eq!(wide_count(Some("99"), 32), 16);
+        assert_eq!(wide_count(Some("x"), 32), 6);
+    }
+}
+
+/// Whether kept thread `i` sits this phase out: under `HYPER30X_AB` with
+/// `HYPER30X_WIDE_EXTRA` (and `HYPER30X_WIDE_THREADS` above six), those past
+/// the sixth work only in the phases where it is on: one run measures six
+/// against more.
+fn sits_out(i: usize) -> bool {
+    #[cfg(feature = "diagnostics")]
+    if i >= 6 && crate::ab::pick("HYPER30X_WIDE_EXTRA") == Some(false) {
+        return true;
+    }
+    let _ = i;
+    false
 }
 
 fn workers() -> &'static Workers {
@@ -1529,6 +1574,11 @@ fn workers() -> &'static Workers {
                         spin(|| workers.there.load(Ordering::Acquire) > 0);
                         let mut jobs = workers.jobs.lock().unwrap_or_else(|e| e.into_inner());
                         loop {
+                            if sits_out(i) {
+                                let waited = workers.more.wait_timeout(jobs, std::time::Duration::from_millis(20));
+                                jobs = waited.unwrap_or_else(|e| e.into_inner()).0;
+                                continue;
+                            }
                             if let Some(job) = jobs.pop_front() {
                                 workers.there.fetch_sub(1, Ordering::AcqRel);
                                 break job;

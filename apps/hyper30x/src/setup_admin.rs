@@ -275,7 +275,7 @@ pub fn start(asked: &Asked, window: isize) -> Outcome {
         lpVerb: verb.as_ptr(),
         lpFile: file.as_ptr(),
         lpParameters: parameters.as_ptr(),
-        nShow: SW_HIDE as i32,
+        nShow: SW_HIDE,
         ..Default::default()
     };
     // SAFETY: COM for the shell on this thread; every string the call reads

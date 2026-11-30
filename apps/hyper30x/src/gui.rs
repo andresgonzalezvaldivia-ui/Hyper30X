@@ -29,7 +29,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align, Layout, Rect, RichText, Stroke, vec2};
-use hyper30x_core::keys::{self, Action, Bindings, Group};
+use hyper30x_core::keys::{self, Action, Bindings, Group, Pad};
 use hyper30x_core::{Config, Settings};
 
 use crate::profile::{self, Profile};
@@ -178,6 +178,80 @@ struct Launcher {
     /// AMD Fluid Motion Frames, read apart (an AMD GPU only).
     afmf: Option<crate::amd::Afmf>,
     afmf_reading: Option<std::sync::mpsc::Receiver<crate::amd::Afmf>>,
+    /// The paging files the setup set and that count from the next start of
+    /// Windows (their bytes), while that start has not come.
+    paging_pending: Option<u64>,
+    /// The control of the pad whose row the pointer was over (Teclas): lit
+    /// on the pad drawn above them.
+    keys_hover: Option<Pad>,
+}
+
+/// What else `action`'s key works at the same time, by the control of the
+/// pad (and when), if anything does.
+fn clash_text(
+    clashes: &[(&'static Action, &'static Action)],
+    action: &'static Action,
+) -> Option<String> {
+    let others: Vec<String> = clashes
+        .iter()
+        .filter_map(|(a, b)| {
+            if a.id == action.id {
+                Some(*b)
+            } else if b.id == action.id {
+                Some(*a)
+            } else {
+                None
+            }
+        })
+        .map(|other| {
+            if other.pad == Pad::Own {
+                other.label.to_owned()
+            } else {
+                format!(
+                    "{} ({})",
+                    other.pad.name(),
+                    other.group.label().to_lowercase()
+                )
+            }
+        })
+        .collect();
+    (!others.is_empty()).then(|| others.join(", "))
+}
+
+/// The RAM the title needs at least: it commits 25-30 GB in play.
+const MINIMUM_RAM: u64 = 32 << 30;
+/// The card's memory it uses: about 10.5 GB on a Series X profile.
+const MINIMUM_VRAM_MB: u64 = 10 << 10;
+
+/// What of the PC is below the title's minimum, in words (`memory` in bytes,
+/// the card's in MB); nothing when it all reaches it. 32 GB of RAM read as a
+/// little under (31.9 GB): what counts is the module size.
+fn below_minimum(memory: Option<u64>, card_mb: Option<u64>) -> Vec<String> {
+    let mut short = Vec::new();
+    if let Some(bytes) = memory
+        && bytes.div_ceil(1 << 30) << 30 < MINIMUM_RAM
+    {
+        short.push(format!("{} GB de RAM (mínimo 32)", bytes.div_ceil(1 << 30)));
+    }
+    if let Some(mb) = card_mb
+        && mb.div_ceil(1 << 10) << 10 < MINIMUM_VRAM_MB
+    {
+        short.push(format!(
+            "tarjeta de {} GB (el juego usa unos 10)",
+            mb.div_ceil(1 << 10)
+        ));
+    }
+    short
+}
+
+/// The paging files' bytes waiting for a restart of Windows, if any
+/// ([`crate::pc::restart_pending`]).
+fn paging_pending(memory: Option<u64>) -> Option<u64> {
+    let entries = crate::pc::paging_files().ok()?;
+    let (commit, memory) = (crate::pc::commit_limit()?, memory?);
+    crate::pc::restart_pending(&entries, commit, memory)
+        .then(|| crate::pc::planned_initial(&entries))
+        .flatten()
 }
 
 impl Launcher {
@@ -258,7 +332,10 @@ impl Launcher {
             stopped: Vec::new(),
             afmf: None,
             afmf_reading: None,
+            paging_pending: None,
+            keys_hover: None,
         };
+        launcher.paging_pending = paging_pending(launcher.memory);
         launcher.saved = launcher.current();
         launcher.title = launcher.exe.as_deref().map(crate::title::check);
         if launcher.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
@@ -632,10 +709,19 @@ impl Launcher {
         let gb = |bytes: Option<u64>| {
             bytes.map_or("?".to_owned(), |b| format!("{} GB", crate::system::gb(b)))
         };
+        let short = below_minimum(self.memory, self.gpu.as_ref().map(|g| g.memory_mb));
         let context = [
             ("Juego", title),
             ("GPU", gpu),
             ("RAM", gb(self.memory)),
+            (
+                "Requisitos",
+                if short.is_empty() {
+                    "los cumple".to_owned()
+                } else {
+                    format!("por debajo del mínimo: {}", short.join("; "))
+                },
+            ),
             ("Modo de poca memoria", yes(saves_memory(self.memory))),
             ("Libre en el disco del sistema", gb(self.system_free)),
             ("Perfil", self.profile_name().to_owned()),
@@ -1191,8 +1277,13 @@ impl Launcher {
             Some(bytes) => {
                 let gb = crate::system::gb(bytes);
                 let enough = !profile::low_memory(Some(bytes));
+                let below = !below_minimum(Some(bytes), None).is_empty();
                 let detail = if enough {
                     ""
+                } else if below {
+                    "Menos del mínimo (32 GB): el juego llega a usar 25-30 GB y con esta memoria se \
+                     cierra al cargar o al empezar. El setup puede ponerte memoria virtual (irá \
+                     lento); lo que lo arregla es más RAM."
                 } else if saves_memory(self.memory) {
                     "El modo de poca memoria va solo, pero el juego llega a usar más de 20 GB: \
                      cierra el navegador y los lanzadores de juegos antes de jugar."
@@ -1203,6 +1294,54 @@ impl Launcher {
                 theme::check(ui, true, enough, &format!("Memoria: {gb} GB"), detail);
             }
             None => theme::check(ui, true, false, "Memoria: no pude leerla", ""),
+        }
+        if let Some(g) = &self.gpu
+            && !below_minimum(None, Some(g.memory_mb)).is_empty()
+        {
+            theme::check(
+                ui,
+                false,
+                false,
+                &format!(
+                    "Tarjeta de {:.0} GB: menos de lo que usa el juego",
+                    g.memory_mb as f32 / 1024.0
+                ),
+                "El juego usa unos 10 GB de la tarjeta: con menos se puede cerrar al cargar. \
+                 Pon el perfil Series S (usa menos) y la resolución en Automática.",
+            );
+        }
+        if let Some(bytes) = self.paging_pending {
+            theme::check(
+                ui,
+                false,
+                false,
+                "Memoria virtual nueva: falta reiniciar",
+                &format!(
+                    "El setup la dejó en {} GB fijos, pero vale desde que reinicies Windows. Hasta \
+                     entonces el juego se puede quedar sin memoria y cerrarse.",
+                    crate::system::gb(bytes)
+                ),
+            );
+        }
+        // Any bigger than the screen: what is drawn past it is not seen.
+        let screen = crate::display::screen();
+        let bigger = match (self.effective_output().0, screen) {
+            (Some((w, h)), Some((sw, sh))) => w > sw || h > sh,
+            _ => false,
+        };
+        if bigger {
+            let screen = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
+            theme::check(
+                ui,
+                false,
+                false,
+                &format!(
+                    "Resolución {} en una pantalla de {screen}",
+                    self.effective_resolution()
+                ),
+                "Dibuja y copia mucho más cada frame y no se ve mejor: ponla en Automática \
+                 (Pantalla → Resolución) para más FPS.",
+            );
         }
         if let Some((speed, kind)) = self.memory_speed {
             let base = crate::system::memory_at_base_speed(speed, kind);
@@ -1318,6 +1457,7 @@ impl Launcher {
             self.memory = crate::system::memory();
             self.system_free = crate::system::free_space(&crate::system::system_drive());
             self.prepared = crate::system::prepared(&self.cache_dir);
+            self.paging_pending = paging_pending(self.memory);
         }
         ui.add_space(12.0);
     }
@@ -1398,58 +1538,66 @@ impl Launcher {
         theme::header(
             ui,
             "Teclas",
-            "Las de GTA V en PC. Haz clic en una tecla y pulsa la nueva; para un botón del \
-             ratón, haz clic con él sobre la tecla. Clic derecho: vuelve a la de GTA V.",
+            "Cada control del mando de Xbox y la tecla o el botón del ratón que lo hace: a pie, en \
+             vehículo o siempre. Haz clic en una tecla y pulsa la nueva (para un botón del ratón, \
+             haz clic con él encima). Clic derecho: la de GTA V.",
+        );
+        // The pad, lit where the pointer was or where a key is being set.
+        let lit = self
+            .listening
+            .as_ref()
+            .and_then(|l| keys::find(l.action))
+            .map(|a| a.pad)
+            .or(self.keys_hover.take());
+        ui.add_space(10.0);
+        let width = ui.available_width().min(560.0);
+        let (space, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), width * 0.64),
+            egui::Sense::hover(),
+        );
+        theme::paint_controller(
+            ui.painter(),
+            Rect::from_center_size(space.center(), vec2(width, width * 0.64)),
+            lit,
         );
         let clashes = self.bindings.clashes();
-        let clash_with = |id: &str| -> Vec<&'static str> {
-            clashes
-                .iter()
-                .filter_map(|(a, b)| {
-                    if a.id == id {
-                        Some(b.label)
-                    } else if b.id == id {
-                        Some(a.label)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-        for group in Group::ALL {
-            let rows: Vec<(&'static Action, u8)> = self
-                .bindings
-                .iter()
-                .filter(|(a, _)| a.group == group)
-                .collect();
-            theme::section(ui, group.label(), |ui| {
-                ui.add_space(10.0);
-                egui::Grid::new(group.label())
-                    .num_columns(3)
-                    .spacing([24.0, 6.0])
-                    .min_col_width(220.0)
-                    .show(ui, |ui| {
-                        for (action, key) in rows {
-                            ui.label(RichText::new(action.label).color(TEXT));
-                            self.key_button(ui, action, key);
-                            let others = clash_with(action.id);
-                            if others.is_empty() {
-                                ui.label("");
-                            } else {
-                                ui.label(
-                                    RichText::new("Repetida")
-                                        .font(theme::regular(12.5))
-                                        .color(WARNING),
-                                )
-                                .on_hover_text(format!(
-                                    "La misma tecla que: {}",
-                                    others.join(", ")
-                                ));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                ui.add_space(10.0);
+        let sections: [(&str, &[Pad]); 6] = [
+            ("Botones", &[Pad::A, Pad::B, Pad::X, Pad::Y]),
+            (
+                "Gatillos y parachoques",
+                &[
+                    Pad::LeftTrigger,
+                    Pad::RightTrigger,
+                    Pad::LeftBumper,
+                    Pad::RightBumper,
+                ],
+            ),
+            ("Cruceta", &[Pad::Up, Pad::Down, Pad::Left, Pad::Right]),
+            (
+                "Sticks",
+                &[
+                    Pad::StickUp,
+                    Pad::StickDown,
+                    Pad::StickLeft,
+                    Pad::StickRight,
+                    Pad::LeftStickClick,
+                    Pad::RightStickClick,
+                    Pad::BothStickClicks,
+                ],
+            ),
+            ("Vista y Menú", &[Pad::View, Pad::Menu]),
+            ("Del emulador", &[Pad::Own]),
+        ];
+        for (name, pads) in sections {
+            theme::section(ui, name, |ui| {
+                if pads == [Pad::Own] {
+                    self.own_rows(ui, &clashes);
+                    return;
+                }
+                self.pad_table(ui, name, pads, &clashes, lit);
+                if pads.contains(&Pad::StickUp) {
+                    Self::camera_row(ui);
+                }
             });
         }
         theme::section(ui, "Ratón", |ui| {
@@ -1481,7 +1629,125 @@ impl Launcher {
         }
     }
 
-    fn key_button(&mut self, ui: &mut egui::Ui, action: &'static Action, key: u8) {
+    /// Controls of the pad as a table: each one's sign, name and what it is
+    /// for, then the keys that work it on foot, in a vehicle and always, a
+    /// column each (more than one in a column: one under the other).
+    fn pad_table(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        pads: &[Pad],
+        clashes: &[(&'static Action, &'static Action)],
+        lit: Option<Pad>,
+    ) {
+        ui.add_space(10.0);
+        egui::Grid::new(("teclas", id))
+            .num_columns(4)
+            .spacing([18.0, 12.0])
+            .min_col_width(124.0)
+            .show(ui, |ui| {
+                ui.label("");
+                for group in Group::ALL {
+                    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(group.label().to_uppercase())
+                                .font(theme::semibold(11.0))
+                                .color(SUBTLE)
+                                .extra_letter_spacing(0.6),
+                        );
+                    });
+                }
+                ui.end_row();
+                for &pad in pads {
+                    let rows: Vec<(&'static Action, u8)> =
+                        self.bindings.iter().filter(|(a, _)| a.pad == pad).collect();
+                    let control = ui.horizontal(|ui| {
+                        let (sign, _) =
+                            ui.allocate_exact_size(vec2(46.0, 36.0), egui::Sense::hover());
+                        theme::pad_glyph(ui.painter(), sign.center(), 30.0, pad, lit == Some(pad));
+                        ui.vertical(|ui| {
+                            ui.set_width(196.0);
+                            ui.label(
+                                RichText::new(pad.name())
+                                    .font(theme::semibold(14.5))
+                                    .color(TEXT),
+                            );
+                            ui.label(
+                                RichText::new(pad.hint())
+                                    .font(theme::regular(12.5))
+                                    .color(MUTED),
+                            );
+                        });
+                    });
+                    if ui.rect_contains_pointer(control.response.rect) {
+                        self.keys_hover = Some(pad);
+                    }
+                    for group in Group::ALL {
+                        ui.with_layout(Layout::top_down(Align::Center), |ui| {
+                            for &(action, key) in rows.iter().filter(|(a, _)| a.group == group) {
+                                let clash = clash_text(clashes, action);
+                                self.key_button(ui, action, key, clash);
+                            }
+                        });
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.add_space(10.0);
+    }
+
+    /// The emulator's own keys (no control of the pad): a row each, by what
+    /// it does.
+    fn own_rows(&mut self, ui: &mut egui::Ui, clashes: &[(&'static Action, &'static Action)]) {
+        let rows: Vec<(&'static Action, u8)> = self
+            .bindings
+            .iter()
+            .filter(|(a, _)| a.pad == Pad::Own)
+            .collect();
+        for (i, (action, key)) in rows.into_iter().enumerate() {
+            let clash = clash_text(clashes, action);
+            theme::row(ui, i == 0, action.label, None, |ui| {
+                self.key_button(ui, action, key, clash);
+            });
+        }
+    }
+
+    /// The right stick: the mouse, which no key takes the place of.
+    fn camera_row(ui: &mut egui::Ui) {
+        theme::divider(ui);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let (sign, _) = ui.allocate_exact_size(vec2(46.0, 36.0), egui::Sense::hover());
+            theme::paint_stick(ui.painter(), sign.center(), 30.0, None, false);
+            ui.vertical(|ui| {
+                ui.set_width(196.0);
+                ui.label(
+                    RichText::new("Stick derecho")
+                        .font(theme::semibold(14.5))
+                        .color(TEXT),
+                );
+                ui.label(
+                    RichText::new("La cámara")
+                        .font(theme::regular(12.5))
+                        .color(MUTED),
+                );
+            });
+            ui.label(
+                RichText::new("El ratón (sensibilidad e inversión, abajo)")
+                    .font(theme::regular(13.5))
+                    .color(TEXT),
+            );
+        });
+        ui.add_space(8.0);
+    }
+
+    fn key_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        action: &'static Action,
+        key: u8,
+        clash: Option<String>,
+    ) {
         let listening = self
             .listening
             .as_ref()
@@ -1495,18 +1761,34 @@ impl Launcher {
                 .font(theme::regular(13.5))
                 .color(if key == action.default { TEXT } else { ACCENT })
         };
+        let edge = if listening {
+            ACCENT
+        } else if clash.is_some() {
+            WARNING
+        } else {
+            BORDER
+        };
         let button = egui::Button::new(text)
-            .min_size(vec2(180.0, 28.0))
+            .min_size(vec2(118.0, 28.0))
             .fill(if listening { ACCENT } else { RAISED })
-            .stroke(Stroke::new(
-                1.0_f32,
-                if listening { ACCENT } else { BORDER },
-            ))
+            .stroke(Stroke::new(1.0_f32, edge))
             .corner_radius(4);
-        let response = ui.add(button).on_hover_text(format!(
-            "De GTA V: {}. Clic: cambiar · clic derecho: la de GTA V",
-            key_label(action.default)
-        ));
+        let hint = match &clash {
+            Some(other) => format!(
+                "La misma tecla que {other}. De GTA V: {}. Clic: cambiar · clic derecho: la de \
+                 GTA V",
+                key_label(action.default)
+            ),
+            None => format!(
+                "De GTA V: {}. Clic: cambiar · clic derecho: la de GTA V",
+                key_label(action.default)
+            ),
+        };
+        let response = ui.add(button).on_hover_text(hint);
+        // Its control lit on the pad drawn above.
+        if response.hovered() && action.pad != Pad::Own {
+            self.keys_hover = Some(action.pad);
+        }
         let just_set = self
             .assigned
             .is_some_and(|(id, at)| id == action.id && at.elapsed() < Duration::from_secs(1));
@@ -1888,6 +2170,35 @@ fn key_label(key: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn below_the_minimum_is_said_in_words() {
+        // What Windows says of 32 GB, and an RX 6950 XT: all there.
+        assert!(below_minimum(Some(32_675 << 20), Some(16_338)).is_empty());
+        // 16 GB and an RX 7600 of 8 GB, as a friend's PC reported them.
+        assert_eq!(
+            below_minimum(Some((15 << 30) + (900 << 20)), Some(8_133)),
+            [
+                "16 GB de RAM (mínimo 32)",
+                "tarjeta de 8 GB (el juego usa unos 10)"
+            ]
+        );
+        assert!(below_minimum(None, None).is_empty());
+    }
+
+    #[test]
+    fn a_key_shared_by_two_controls_names_the_other() {
+        let mut bindings = Bindings::default();
+        // Space jumps on foot (X); as the stick's up it would clash.
+        bindings.set("avanzar", keys::vk::SPACE);
+        let clashes = bindings.clashes();
+        let saltar = keys::find("saltar").unwrap();
+        assert_eq!(
+            clash_text(&clashes, saltar).as_deref(),
+            Some("Stick izquierdo arriba (a pie)")
+        );
+        assert_eq!(clash_text(&[], saltar), None);
+    }
 
     #[test]
     fn every_resolution_has_a_label_and_auto_names_its_size() {

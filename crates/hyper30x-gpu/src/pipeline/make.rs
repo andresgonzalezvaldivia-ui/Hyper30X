@@ -87,7 +87,14 @@ impl Pending {
             } else {
                 let _building = crate::timeline::span("pipeline: build a host pipeline");
                 let began = Instant::now();
-                let made = HostPipeline::new(&self.shaders, self.graphics.as_deref());
+                // A build that panics still completes this entry (as none)
+                // and wakes its waiters, and the worker goes on (fxceless
+                // #1353).
+                let build = || HostPipeline::new(&self.shaders, self.graphics.as_deref());
+                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(build)).unwrap_or_else(|_| {
+                    tracing::warn!(key = self.key, shaders = ?self.shaders, "host pipeline build panicked: not made");
+                    None
+                });
                 super::library::note_time(&self.key, began.elapsed().as_millis() as u64);
                 made
             };
