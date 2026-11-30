@@ -39,7 +39,11 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       # Includes xtask's repository_passes_policy, the asset-policy check.
-      - run: cargo test --workspace --locked
+      # One test at a time, as the diagnostics job: the GPU crate's share
+      # one device and queue (WARP on these machines without a card). The
+      # whole workspace, not that crate alone, so that it is built as the
+      # app has it (with `diagnostics`).
+      - run: cargo test --workspace --locked -- --test-threads=1
 
   test-diagnostics:
     name: Diagnostics tests

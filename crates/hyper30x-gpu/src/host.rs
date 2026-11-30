@@ -1119,6 +1119,19 @@ impl Host {
         // SAFETY: a plain query.
         adapter.map_or(0, |a| unsafe { a.CheckInterfaceSupport(&IDXGIDevice::IID) }.unwrap_or(0))
     }
+
+    /// Whether the device runs on Microsoft's software adapter (WARP, as on
+    /// CI's machines without a card), whose rasterizer does not do all a
+    /// card does; an adapter that does not answer counts as one.
+    #[cfg(test)]
+    pub(crate) fn software(&self) -> bool {
+        const MICROSOFT: u32 = 0x1414;
+        // SAFETY: a plain query.
+        let desc = self.adapter.as_ref().and_then(|a| unsafe { a.GetDesc1() }.ok());
+        desc.is_none_or(|d| {
+            d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || d.VendorId == MICROSOFT
+        })
+    }
 }
 
 /// DXGI may return hardware for `EnumWarpAdapter` (notably under Proton).

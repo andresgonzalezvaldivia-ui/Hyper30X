@@ -1225,6 +1225,12 @@ mod tests {
             eprintln!("no host depth bounds support; skipped");
             return;
         }
+        if host.software() {
+            // WARP says it has the test, yet draws what lies outside the
+            // bounds (CI's run of 1.0: depth 0.5 past [0.6, 1.0]).
+            eprintln!("software adapter's depth bounds pass all; skipped");
+            return;
+        }
         let Some(dxc) = dxc() else {
             eprintln!("no PC dxc.exe; skipped");
             return;
