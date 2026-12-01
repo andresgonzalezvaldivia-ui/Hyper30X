@@ -117,6 +117,36 @@ struct KeyState {
 
 const _: () = assert!(size_of::<KeyState>() == 12 && size_of::<PadState>() == 28);
 
+/// The pads as Big Picture's guide leaves them: each one connected stays
+/// connected, at rest (no button, sticks centred, triggers up).
+fn at_rest(pads: [Option<PadState>; PADS]) -> [Option<PadState>; PADS] {
+    pads.map(|pad| pad.map(|_| PadState::default()))
+}
+
+/// Whether the title's input is held back (pads at rest, no keys, the
+/// mouse free): while Big Picture's guide is open over the game, and after
+/// it closes until every button and key then down is let go, so that the
+/// press that closed it (A, B, Esc, Enter) stays out of the game.
+fn held_back(
+    guide: bool,
+    settling: &AtomicBool,
+    pads: &[Option<PadState>; PADS],
+    keys: &[KeyState],
+) -> bool {
+    if guide {
+        settling.store(true, Ordering::Relaxed);
+        return true;
+    }
+    if !settling.load(Ordering::Relaxed) {
+        return false;
+    }
+    let down = !keys.is_empty() || pads.iter().flatten().any(|pad| pad.buttons != 0);
+    if !down {
+        settling.store(false, Ordering::Relaxed);
+    }
+    down
+}
+
 /// Host input, or a fake in tests.
 trait Source: Send {
     /// The pad in host slot `slot`, `None` when the slot is empty.
@@ -357,6 +387,9 @@ pub struct Hub {
     release_held: AtomicBool,
     /// The mouse was let go with the release key, until it is pressed again.
     free: AtomicBool,
+    /// Big Picture's guide closed with something still down: the input
+    /// waits until it is let go ([`held_back`]).
+    settling: AtomicBool,
     object: Object,
     devices: [Device; DEVICES],
     /// The key that lets the mouse go (`soltar_raton`).
@@ -399,6 +432,7 @@ impl Hub {
             release: controls.release,
             release_held: AtomicBool::new(false),
             free: AtomicBool::new(false),
+            settling: AtomicBool::new(false),
             source: Mutex::new(source),
             one_pad,
             state: Mutex::new(State {
@@ -439,30 +473,52 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
+        let guide = hyper30x_core::console_ipc::guide_open();
         let (pads, keys, mouse) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
             let any_pad = pads.iter().any(Option::is_some);
             let keys = source.keys();
-            // The release key (`soltar_raton`, right Ctrl) lets the mouse go
-            // and takes it again, a press each.
-            let down = keys.iter().any(|k| k.virtual_key == self.release);
-            if down && !self.release_held.swap(true, Ordering::Relaxed) {
-                let free = !self.free.fetch_xor(true, Ordering::Relaxed);
-                tracing::info!(
-                    "Hyper30X: raton {}",
-                    if free { "suelto (la misma tecla lo bloquea)" } else { "bloqueado" }
-                );
-            } else if !down {
-                self.release_held.store(false, Ordering::Relaxed);
+            if held_back(guide, &self.settling, &pads, &keys) {
+                // Big Picture's guide is open over the game, or has just
+                // closed with something still down: the title gets its pads
+                // at rest and no keys, and the mouse goes free.
+                (at_rest(pads), Vec::new(), source.mouse(false))
+            } else {
+                self.pass(&mut **source, pads, keys, any_pad)
             }
-            // With one pad the keyboard and mouse always feed it.
-            let wanted = (self.one_pad || !any_pad) && !self.free.load(Ordering::Relaxed);
-            let mouse = source.mouse(wanted);
-            (pads, keys, mouse)
         };
         let events = self.state().poll(&self.devices, self.one_pad, pads, keys, mouse);
         self.deliver(events);
+    }
+
+    /// The pads and keys as read, the mouse as the release key leaves it.
+    fn pass(
+        &self,
+        source: &mut dyn Source,
+        pads: [Option<PadState>; PADS],
+        keys: Vec<KeyState>,
+        any_pad: bool,
+    ) -> ([Option<PadState>; PADS], Vec<KeyState>, Mouse) {
+        // The release key (`soltar_raton`, right Ctrl) lets the mouse go and
+        // takes it again, a press each.
+        let down = keys.iter().any(|k| k.virtual_key == self.release);
+        if down && !self.release_held.swap(true, Ordering::Relaxed) {
+            let free = !self.free.fetch_xor(true, Ordering::Relaxed);
+            tracing::info!(
+                "Hyper30X: raton {}",
+                if free {
+                    "suelto (la misma tecla lo bloquea)"
+                } else {
+                    "bloqueado"
+                }
+            );
+        } else if !down {
+            self.release_held.store(false, Ordering::Relaxed);
+        }
+        // With one pad the keyboard and mouse always feed it.
+        let wanted = (self.one_pad || !any_pad) && !self.free.load(Ordering::Relaxed);
+        (pads, keys, source.mouse(wanted))
     }
 
     /// Runs callbacks, never under our lock: they call back into us. One
@@ -1446,6 +1502,48 @@ mod tests {
     use crate::HostPolicy;
     use hyper30x_loader::Provenance;
     use hyper30x_pe::ImportSymbol;
+
+    #[test]
+    fn the_guide_leaves_every_pad_at_rest_and_connected() {
+        let pressed = PadState {
+            buttons: 0x1000,
+            left_x: 0.8,
+            right_trigger: 1.0,
+            ..Default::default()
+        };
+        let pads = [Some(pressed), None, None, None];
+        assert_eq!(at_rest(pads), [Some(PadState::default()), None, None, None]);
+    }
+
+    #[test]
+    fn the_press_that_closes_the_guide_stays_out_of_the_game() {
+        let settling = AtomicBool::new(false);
+        let idle = [Some(PadState::default()), None, None, None];
+        let b = [
+            Some(PadState {
+                buttons: 0x2000,
+                ..Default::default()
+            }),
+            None,
+            None,
+            None,
+        ];
+        let esc = [KeyState {
+            virtual_key: 0x1B,
+            ..Default::default()
+        }];
+        // Open: everything at rest.
+        assert!(held_back(true, &settling, &idle, &[]));
+        // Closed with B still down: at rest until it is let go...
+        assert!(held_back(false, &settling, &b, &[]));
+        assert!(!held_back(false, &settling, &idle, &[]));
+        // ...and then a new press goes through.
+        assert!(!held_back(false, &settling, &b, &[]));
+        // A key down as it closes (Esc is the title's menu) waits too.
+        assert!(held_back(true, &settling, &idle, &[]));
+        assert!(held_back(false, &settling, &idle, &esc));
+        assert!(!held_back(false, &settling, &idle, &[]));
+    }
 
     #[derive(Default)]
     struct FakeHost {

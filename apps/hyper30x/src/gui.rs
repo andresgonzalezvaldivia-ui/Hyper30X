@@ -19,6 +19,7 @@
 
 mod big_picture;
 mod gamepad;
+mod global_input;
 pub mod i18n;
 mod setup;
 mod theme;
@@ -65,11 +66,17 @@ pub fn run(big_picture: Option<bool>) -> anyhow::Result<()> {
         width: 64,
         height: 64,
     };
+    // `HYPER30X_BIG_WINDOW=1600x900`: Big Picture in a window of that size
+    // instead of over the whole screen (for checking it).
+    let windowed = std::env::var("HYPER30X_BIG_WINDOW").ok().and_then(|v| {
+        let (w, h) = v.trim().split_once('x')?;
+        Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?])
+    });
     let viewport = egui::ViewportBuilder::default()
         .with_title("Hyper30X")
-        .with_inner_size([1100.0, 740.0])
+        .with_inner_size(windowed.unwrap_or([1100.0, 740.0]))
         .with_min_inner_size([900.0, 600.0])
-        .with_fullscreen(big)
+        .with_fullscreen(big && windowed.is_none())
         .with_icon(icon);
     let options = eframe::NativeOptions {
         viewport,
@@ -106,6 +113,35 @@ enum Page {
     Keys,
     Releases,
     Settings,
+}
+
+/// A game started from here, for its play time: from when its window shows
+/// until it ends (`consola::finish_game`).
+struct PlaySession {
+    title_id: u32,
+    /// When it started, in seconds since 1970.
+    started: u64,
+    /// When its window showed.
+    window_at: Option<Instant>,
+    /// When the window was last looked for.
+    looked: Option<Instant>,
+}
+
+impl PlaySession {
+    fn new(title_id: u32) -> Self {
+        PlaySession {
+            title_id,
+            started: crate::consola::now_secs(),
+            window_at: None,
+            looked: None,
+        }
+    }
+
+    /// The seconds played up to `now`; none if its window never showed.
+    fn seconds(&self, now: Instant) -> Option<u64> {
+        self.window_at
+            .map(|at| now.saturating_duration_since(at).as_secs())
+    }
 }
 
 /// Waiting for the key of an action.
@@ -200,6 +236,28 @@ struct Launcher {
     /// The control of the pad whose row the pointer was over (Teclas): lit
     /// on the pad drawn above them.
     keys_hover: Option<Pad>,
+    /// Big Picture's data (`consola.toml`): the library, the profile, the
+    /// time played.
+    consola: crate::consola::Console,
+    /// The notices waiting to be shown.
+    notices: crate::consola::notices::Notices,
+    /// The game started from here, while it runs.
+    session: Option<PlaySession>,
+    /// What the launcher tells the Hyper engine it started: the guide, the
+    /// FPS counter.
+    ipc: Option<hyper30x_core::console_ipc::Host>,
+    /// The last save of `consola.toml` failed (told once).
+    consola_unsaved: bool,
+    /// `consola.toml` could not be read: it is not written over until the
+    /// next start.
+    consola_kept: bool,
+    /// The game running was closed from here: its end is no crash.
+    closed_by_us: bool,
+    /// What is heard while a game runs (its window in front): the guide,
+    /// the capture, the controller.
+    global: Option<global_input::GlobalInput>,
+    /// The window's context, for the threads that ask it to repaint.
+    ctx: egui::Context,
 }
 
 /// What else `action`'s key works at the same time, by the control of the
@@ -290,6 +348,7 @@ impl Launcher {
             crate::engines::chosen(config.engine.as_deref(), gpu.as_ref().map(|g| g.vendor));
         // `HYPER30X_LAUNCHER_PAGE=motor|teclas|versiones|config`: opens on that
         // page (for checking the window).
+        let (consola, loaded) = crate::consola::load(&config.data_dir);
         let page = match std::env::var("HYPER30X_LAUNCHER_PAGE").as_deref() {
             Ok("motor") => Page::Engine,
             Ok("teclas") => Page::Keys,
@@ -299,7 +358,7 @@ impl Launcher {
         };
         let mut launcher = Launcher {
             mode: if big { Mode::BigPicture } else { Mode::Desktop },
-            big: big_picture::State::new(),
+            big: big_picture::State::new(ctx),
             start_big: config.big_picture.unwrap_or(false),
             page,
             exe: crate::last_exe(),
@@ -366,10 +425,20 @@ impl Launcher {
             afmf_reading: None,
             paging_pending: None,
             keys_hover: None,
+            consola,
+            notices: Default::default(),
+            session: None,
+            ipc: None,
+            consola_unsaved: false,
+            consola_kept: false,
+            closed_by_us: false,
+            global: None,
+            ctx: ctx.clone(),
         };
         launcher.paging_pending = paging_pending(launcher.memory);
         launcher.saved = launcher.current();
         launcher.title = launcher.exe.as_deref().map(crate::title::check);
+        launcher.adopt_console(loaded);
         if launcher.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
             let (send, receive) = std::sync::mpsc::channel();
             let ctx = ctx.clone();
@@ -433,8 +502,192 @@ impl Launcher {
         }
     }
 
+    /// What `consola.toml` was found as. A broken one is said. The game
+    /// chosen goes into the library if it is not there (the first start
+    /// with a library), and counts as prepared if this build prepared it.
+    fn adopt_console(&mut self, loaded: crate::consola::Loaded) {
+        match loaded {
+            crate::consola::Loaded::Broken => self.tell(
+                "consola.toml estaba dañado: lo guardé como consola.toml.roto y empecé uno nuevo.",
+                true,
+            ),
+            crate::consola::Loaded::Unreadable => {
+                self.consola_kept = true;
+                self.tell(
+                    "No pude leer consola.toml (¿lo tiene abierto otro programa?): no lo cambio hasta que abras Hyper30X otra vez.",
+                    true,
+                );
+            }
+            // F. A new profile's name, in the language chosen.
+            crate::consola::Loaded::New => {
+                self.consola.player.nombre = i18n::tr("Jugador").to_owned();
+            }
+            crate::consola::Loaded::Read => {}
+        }
+        let (Some(exe), Some(Ok(title))) = (self.exe.clone(), self.title.clone()) else {
+            return;
+        };
+        let build = crate::system::build_id();
+        let mut changed = false;
+        if self.consola.game(title.title_id).is_none() {
+            let now = crate::consola::now_secs();
+            self.consola
+                .add_game(&exe, title.title_id, &title.name, now);
+            changed = true;
+        }
+        if self.prepared && !self.consola.is_prepared(title.title_id, &build) {
+            self.consola.set_prepared(title.title_id, &build);
+            changed = true;
+        }
+        if changed {
+            self.save_console();
+        }
+    }
+
+    /// Writes `consola.toml`; a failure is told once, until a save works
+    /// again (what it holds stays in memory).
+    fn save_console(&mut self) {
+        if self.consola_kept {
+            return;
+        }
+        match self.consola.save(&self.data_dir) {
+            Ok(()) => self.consola_unsaved = false,
+            Err(e) => {
+                if !self.consola_unsaved {
+                    self.tell(
+                        i18n::trf(
+                            "No pude guardar consola.toml: {e}",
+                            &[("e", &format!("{e:#}"))],
+                        ),
+                        true,
+                    );
+                }
+                self.consola_unsaved = true;
+            }
+        }
+    }
+
+    /// The title of the game chosen, if it is one.
+    fn current_title_id(&self) -> Option<u32> {
+        match &self.title {
+            Some(Ok(title)) => Some(title.title_id),
+            _ => None,
+        }
+    }
+
+    /// What was heard while the game runs.
+    fn poll_global(&mut self) {
+        use crate::consola::notices::{Notice, NoticeKind};
+        use global_input::Global;
+        let heard = self.global.as_ref().map(|g| g.take()).unwrap_or_default();
+        for item in heard {
+            let notice = |kind, title: &str| Notice {
+                kind,
+                title: i18n::tr(title).to_owned(),
+                detail: String::new(),
+            };
+            match item {
+                Global::PadOn => self
+                    .notices
+                    .push(notice(NoticeKind::PadOn, "Mando conectado")),
+                Global::PadOff => self
+                    .notices
+                    .push(notice(NoticeKind::PadOff, "Mando desconectado")),
+                Global::BatteryLow => self
+                    .notices
+                    .push(notice(NoticeKind::BatteryLow, "Batería baja")),
+                Global::KeyTaken(vk) => self.tell(
+                    i18n::trf(
+                        "{key} ya la usa otro programa: la guía sigue con el mando.",
+                        &[("key", &keys::key_label(vk))],
+                    ),
+                    true,
+                ),
+                Global::Guide | Global::Capture | Global::Press(_) => {
+                    self.heard_while_playing(item)
+                }
+            }
+        }
+    }
+
+    /// Looks once a second for the game's window, from which its time
+    /// counts.
+    fn poll_session(&mut self) {
+        let (Some(session), Some(child)) = (&mut self.session, &self.game) else {
+            return;
+        };
+        if session.window_at.is_some()
+            || session
+                .looked
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        session.looked = Some(Instant::now());
+        if game_window(child.id()).is_some() {
+            session.window_at = Some(Instant::now());
+        }
+    }
+
+    /// The game ended: its time goes into the library, and what it earned
+    /// is told.
+    fn end_session(&mut self) {
+        self.ipc = None;
+        self.global = None;
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        let Some(seconds) = session.seconds(Instant::now()) else {
+            return;
+        };
+        let prepared = self
+            .consola
+            .is_prepared(session.title_id, &crate::system::build_id());
+        let told = crate::consola::finish_game(
+            &mut self.consola,
+            session.title_id,
+            session.started,
+            seconds,
+            prepared,
+            crate::consola::now_secs(),
+        );
+        for notice in told {
+            self.notices.push(notice);
+        }
+        self.save_console();
+    }
+
+    /// This build prepared the game chosen: so in the library, with its
+    /// milestone and a notice.
+    fn prepared_now(&mut self) {
+        if !self.prepared {
+            return;
+        }
+        let Some(title_id) = self.current_title_id() else {
+            return;
+        };
+        use crate::consola::{milestones, notices};
+        self.consola
+            .set_prepared(title_id, &crate::system::build_id());
+        let name = self.game_name();
+        self.notices.push(notices::Notice {
+            kind: notices::NoticeKind::Prepared,
+            title: i18n::tr("Juego preparado").to_owned(),
+            detail: i18n::trf(
+                "{game}: la próxima partida cargará más rápido.",
+                &[("game", &name)],
+            ),
+        });
+        let now = crate::consola::now_secs();
+        for milestone in milestones::grant(&mut self.consola, title_id, true, now) {
+            self.notices.push(milestones::notice(milestone, &name));
+        }
+        self.save_console();
+    }
+
     /// The game is over: the wallpapers stopped for it play again.
     fn after_game(&mut self) {
+        self.end_session();
         if let Some(closing) = self.closing.take() {
             // Still closing: they play again once that is done.
             std::thread::spawn(move || {
@@ -498,8 +751,30 @@ impl Launcher {
     /// Shows `text` in the bar below, in the language chosen (a text made
     /// with places is translated where it is made: [`i18n::trf`]).
     fn tell(&mut self, text: impl Into<String>, failed: bool) {
-        let text = text.into();
-        self.status = Some((i18n::tr(&text).to_owned(), failed));
+        let text = i18n::tr(&text.into()).to_owned();
+        if self.mode == Mode::BigPicture {
+            // Big Picture has no bar for it: a notice.
+            use crate::consola::notices::{Notice, NoticeKind};
+            self.notices.push(Notice {
+                kind: if failed {
+                    NoticeKind::Error
+                } else {
+                    NoticeKind::Info
+                },
+                title: i18n::tr(if failed { "Algo falló" } else { "Hyper30X" }).to_owned(),
+                detail: text.clone(),
+            });
+        }
+        self.status = Some((text, failed));
+    }
+
+    /// Closes the game started from here (what it did not save is lost):
+    /// its end is not taken for a crash.
+    fn close_game(&mut self) {
+        if let Some(child) = &mut self.game {
+            self.closed_by_us = true;
+            let _ = child.kill();
+        }
     }
 
     fn save(&mut self) -> bool {
@@ -541,6 +816,12 @@ impl Launcher {
                     false,
                 );
                 self.title = Some(crate::title::check(&exe));
+                if let Some(Ok(title)) = self.title.clone() {
+                    let now = crate::consola::now_secs();
+                    self.consola
+                        .add_game(&exe, title.title_id, &title.name, now);
+                    self.save_console();
+                }
                 self.exe = Some(exe);
             }
             Ok(None) => {}
@@ -732,11 +1013,13 @@ impl Launcher {
         }
         let series_s = self.series_s;
         let profile = self.profile_name();
+        let gamertag = self.consola.player.nombre.clone();
         let args = |c: &mut Command| {
             c.arg("run")
                 .arg(&exe)
                 .arg("--execute")
-                .env("HYPER30X_PERFIL", profile);
+                .env("HYPER30X_PERFIL", profile)
+                .env("HYPER30X_GAMERTAG", &gamertag);
             if series_s {
                 c.args(["--console", "series-s"]);
             }
@@ -748,6 +1031,13 @@ impl Launcher {
         };
         match started {
             Ok(child) => {
+                self.ipc = hyper30x_core::console_ipc::Host::create(child.id()).ok();
+                self.global = Some(global_input::GlobalInput::start(
+                    &self.ctx,
+                    &self.consola.pad,
+                    self.engine.own_keys,
+                ));
+                self.session = self.current_title_id().map(PlaySession::new);
                 self.game = Some(child);
                 self.crash = None;
                 self.tell(
@@ -830,6 +1120,12 @@ impl Launcher {
             .join("ultima-partida.log");
         match spawn_apart(command, hidden.then_some(log.as_path())) {
             Ok(child) => {
+                self.session = self.current_title_id().map(PlaySession::new);
+                self.global = Some(global_input::GlobalInput::start(
+                    &self.ctx,
+                    &self.consola.pad,
+                    engine.own_keys,
+                ));
                 self.game = Some(child);
                 self.game_engine = engine;
                 self.crash = None;
@@ -978,6 +1274,7 @@ impl Launcher {
             crate::system::preparing_elsewhere(&self.cache_dir).filter(|pid| Some(*pid) != ours);
         if self.elsewhere.is_some() && now.is_none() {
             self.prepared = crate::system::prepared(&self.cache_dir);
+            self.prepared_now();
         }
         self.elsewhere = now;
     }
@@ -994,6 +1291,7 @@ impl Launcher {
                     "Juego preparado: la próxima partida cargará más rápido.",
                     false,
                 );
+                self.prepared_now();
             } else {
                 self.tell(
                     i18n::trf(
@@ -1014,6 +1312,11 @@ impl Launcher {
         }
         match outcome {
             Ok(None) => {}
+            Ok(Some(_)) if std::mem::take(&mut self.closed_by_us) => {
+                self.game = None;
+                self.crash = None;
+                self.tell("Juego cerrado.", false);
+            }
             Ok(Some(status)) if status.success() => {
                 self.game = None;
                 self.crash = None;
@@ -1087,6 +1390,9 @@ impl Launcher {
 impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_game();
+        self.poll_session();
+        self.poll_global();
+        self.start_pending();
         self.poll_preparing();
         self.poll_elsewhere();
         self.poll_afmf();
@@ -1095,6 +1401,7 @@ impl eframe::App for Launcher {
             Mode::BigPicture => self.big_picture(ctx),
             Mode::Desktop => self.desktop(ctx),
         }
+        self.over_game(ctx);
     }
 }
 
@@ -2557,6 +2864,16 @@ fn key_label(key: u8) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_counts_from_the_game_window_only() {
+        let mut session = PlaySession::new(7);
+        let t = Instant::now();
+        assert_eq!(session.seconds(t), None, "no window yet");
+        session.window_at = Some(t);
+        assert_eq!(session.seconds(t + Duration::from_secs(90)), Some(90));
+        assert_eq!(session.title_id, 7);
+    }
 
     #[test]
     fn below_the_minimum_is_said_in_words() {

@@ -9,6 +9,7 @@
 
 mod amd;
 mod census;
+mod consola;
 mod crash;
 mod display;
 mod engines;
@@ -22,6 +23,7 @@ mod releases;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
+mod screenshot;
 mod setup_admin;
 mod shader;
 mod system;
@@ -462,24 +464,53 @@ fn last_exe_file() -> Option<PathBuf> {
 /// the folder of the last pick (or `game_dir`). `None` when cancelled.
 #[cfg(windows)]
 fn pick_exe() -> Result<Option<PathBuf>> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
-        OPENFILENAMEW,
-    };
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let last = last_exe_file().and_then(|f| std::fs::read_to_string(f).ok());
     let start = last
         .as_deref()
         .map(|l| PathBuf::from(l.trim()))
         .and_then(|p| p.parent().map(PathBuf::from))
         .filter(|d| d.is_dir())
-        .or_else(|| hyper30x_core::Config::load().ok()?.game_dir)
-        .map(|d| wide(&d.display().to_string()));
-    // Filter pairs, each NUL-terminated, the list ends with a second NUL.
-    let filter: Vec<u16> = "Ejecutable del juego (*.exe)\0*.exe\0Todos los archivos\0*.*\0\0"
-        .encode_utf16()
-        .collect();
-    let title = wide("Hyper30X - Selecciona el exe del juego");
+        .or_else(|| hyper30x_core::Config::load().ok()?.game_dir);
+    println!("Hyper30X: selecciona el exe del juego en la ventana...");
+    let exe = open_file(
+        "Hyper30X - Selecciona el exe del juego",
+        "Ejecutable del juego (*.exe)\0*.exe\0Todos los archivos\0*.*\0\0",
+        start,
+    );
+    if let Some(exe) = &exe {
+        remember_exe(exe);
+    }
+    Ok(exe)
+}
+
+/// Asks for a picture (PNG or JPEG): the profile's, the home's background.
+/// `None` when cancelled.
+#[cfg(windows)]
+fn pick_image() -> Result<Option<PathBuf>> {
+    Ok(open_file(
+        "Hyper30X - Elige una imagen",
+        "Imagen (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0\0",
+        None,
+    ))
+}
+
+#[cfg(not(windows))]
+fn pick_image() -> Result<Option<PathBuf>> {
+    anyhow::bail!("the picture picker needs Windows")
+}
+
+/// Windows' "open a file" window: `filter` is its pairs, each ended by a
+/// NUL, the list by a second; it starts in `start`. `None` when cancelled.
+#[cfg(windows)]
+fn open_file(title: &str, filter: &str, start: Option<PathBuf>) -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let start = start.map(|d| wide(&d.display().to_string()));
+    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let title = wide(title);
     let mut file = vec![0u16; 4096];
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -491,18 +522,20 @@ fn pick_exe() -> Result<Option<PathBuf>> {
         Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
         ..Default::default()
     };
-    println!("Hyper30X: selecciona el exe del juego en la ventana...");
     // SAFETY: every buffer the dialog reads or writes lives through the call.
     if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
-        return Ok(None);
+        return None;
     }
     let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
-    let exe = PathBuf::from(String::from_utf16_lossy(&file[..len]));
+    Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
+}
+
+/// Remembers `exe` as the game chosen last: the launcher opens on it.
+fn remember_exe(exe: &std::path::Path) {
     if let Some(f) = last_exe_file() {
         let _ = f.parent().map(std::fs::create_dir_all);
         let _ = std::fs::write(f, exe.display().to_string());
     }
-    Ok(Some(exe))
 }
 
 #[cfg(not(windows))]

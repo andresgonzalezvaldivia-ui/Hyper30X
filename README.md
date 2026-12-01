@@ -22,7 +22,7 @@ descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
 Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
 [Empezar](#empezar).
 
-## Estado (2026-11-30, versión 1.1.0)
+## Estado (2026-12-01, versión 1.2.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -80,15 +80,16 @@ en su **ventana de escritorio** por defecto (en español o en inglés: **Config
 → Idioma**), o en **Big Picture**:
 
 - **Big Picture**: a pantalla completa, para jugar con mando (el primero que
-  esté conectado; el teclado y el ratón también valen). Tras la animación de
-  entrada salen el juego y **Jugar**, y debajo rendimiento, resolución,
-  Series S, preparar, la ventana de escritorio y salir. **A** (o Enter)
-  elige, **B** (o Esc) vuelve. Al jugar dice «Iniciando juego…» y
+  esté conectado; el teclado y el ratón también valen), con la forma del
+  inicio de una consola pero dibujado por Hyper30X: sin logos, iconos ni
+  fuentes de Microsoft, y cada juego con su propio logo y su arte. **A** (o
+  Enter) elige, **B** (o Esc) vuelve. Al jugar dice «Iniciando juego…» y
   «Entrando…» cuando sale la ventana del juego, que arranca sin consola (su
   registro queda en `ultima-partida.log`, junto a `crashes.log`). Al
-  terminar vuelve al frente con lo que pasó. **Config → Abrir en Big
-  Picture** elige cómo se abre; `Hyper30X.exe --big-picture` o
-  `--escritorio` abre esa cara sin mirar los ajustes.
+  terminar vuelve al frente con lo que pasó. Ver [Big Picture](#big-picture).
+  **Config → Abrir en Big Picture** elige cómo se abre;
+  `Hyper30X.exe --big-picture` o `--escritorio` abre esa cara sin mirar los
+  ajustes.
 
 En la ventana de escritorio:
 
@@ -152,6 +153,59 @@ En la ventana de escritorio:
 El logo de Hyper30X (un hexágono cian-violeta con una H en cursiva y tres
 líneas de velocidad) es el icono del ejecutable y de la ventana; se dibuja
 desde [logo.rs](apps/hyper30x/src/logo.rs).
+
+### Big Picture
+
+- **Inicio**: arriba tu perfil, los atajos (Mis juegos, Logros, Capturas,
+  Buscar y Ajustes), la hora y la batería del mando; en medio la fila de
+  juegos, el último jugado primero, con el arte del elegido de fondo; debajo
+  **Añadir juego**, **Personalizar inicio**, **Preparar** el juego y
+  **Controles y teclas**. **A** en un juego lo juega.
+- **La guía**: el botón central del mando, **F1** o, jugando, **Vista +
+  Menú** mantenidos (el juego ve esos dos botones mientras los mantienes;
+  cada manera se enciende o se cambia en Ajustes → Mando). Es un
+  panel a la izquierda, también encima del juego, con el juego en marcha y
+  su tiempo: volver al juego, Inicio, Mis juegos, capturar, el contador de
+  FPS, cerrar el juego (**A** dos veces) y los recientes. **LB** y **RB**
+  pasan a Perfil (la ventana de escritorio y salir), Logros, Capturas y
+  Ajustes, que también se abren encima del juego. Mientras está abierta, el
+  juego no recibe el mando, las teclas ni el ratón, ni el botón con el que
+  la cierras.
+- **Mis juegos**: la biblioteca, el historial de partidas, añadir un juego
+  (su exe) y administrar (quitarlo de la biblioteca; del disco no se borra
+  nada). **Buscar** encuentra un juego por su nombre con el teclado en
+  pantalla.
+- **Perfil**: tu nombre (hasta 15 letras, números o espacios) y tu imagen.
+  Los juegos que corre Hyper ven tu nombre. **Personalizar inicio** cambia el
+  color de acento y el fondo: el arte del juego, un color o una imagen tuya.
+- **Logros**: hitos de Hyper30X, seis por juego que suman 100 puntos:
+  primera partida (10), juego preparado (10), primera captura (10), diez
+  horas (20), maratón de tres horas seguidas (20) y cincuenta horas (30).
+- **Capturas**: **F12** (o la guía) guarda la pantalla del juego en PNG en
+  `capturas\<juego>\`, dentro de la carpeta de datos. La página Capturas las
+  muestra y las borra (a la papelera).
+- **Avisos**, arriba a la derecha: hitos, capturas, el mando conectado o
+  desconectado y la batería baja.
+- **Ajustes**, por categorías: General, Juego (motor, rendimiento,
+  resolución, Series S, preparar...), Pantalla, Mando (la guía y sus teclas),
+  Perfil, Personalización, Almacenamiento (la caché por tipo, y vaciarla) y
+  Sistema.
+- Lo de Big Picture se guarda en `consola.toml`, en la carpeta de datos: el
+  perfil, los juegos y su tiempo jugado, los hitos y las últimas 200
+  sesiones. Si no se puede leer, queda como `consola.toml.roto` y se empieza
+  otro.
+
+**Game Bar de Windows**: Windows abre su Game Bar con el botón central del
+mando. Para que abra la guía de Hyper30X, apaga en Configuración → Juegos →
+Xbox Game Bar el interruptor que la abre con ese botón (**Ajustes → Mando →
+Game Bar de Windows** lleva ahí). Con la Game Bar encendida, F1 y Vista +
+Menú mantenidos siguen abriendo la guía.
+
+**Motores de otros autores** (Belobug, victory-amd y VIctory-NVIDIA): la
+guía se ve encima del juego, pero el juego también recibe lo que pulses
+mientras está abierta y no sabe tu nombre; el contador de FPS es el suyo, con
+su tecla. El F1 de VIctory-NVIDIA sigue siendo su menú: con ese motor, la
+guía se abre con el mando (o con otra tecla elegida en Ajustes → Mando).
 
 ### Setup
 
@@ -251,6 +305,8 @@ no son del mando.
 - `HYPER30X_MOUSE_SENS=1.5` y `HYPER30X_INVERT_Y=1` mandan sobre la
   sensibilidad y la inversión del lanzador.
 - El juego sigue mostrando los iconos del mando de Xbox.
+- **F1** abre la guía de Big Picture encima del juego y **F12** guarda una
+  captura (se cambian en Big Picture → Ajustes → Mando).
 
 ## Rendimiento
 

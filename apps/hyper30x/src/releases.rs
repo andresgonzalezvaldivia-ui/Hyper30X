@@ -10,6 +10,22 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "1.2.0",
+        date: "2026-12-01",
+        title: "Big Picture estilo consola",
+        notes: &[
+            "Big Picture, nuevo: un inicio como el de una consola, dibujado por Hyper30X (sin logos, iconos ni fuentes de Microsoft). Arriba tu perfil, los atajos y la hora; en medio la fila de juegos, cada uno con su logo y su arte de fondo; debajo Añadir juego, Personalizar inicio, Preparar y Controles y teclas.",
+            "La guía, también encima del juego: con el botón central del mando, con F1 o, jugando, manteniendo Vista + Menú. Volver al juego, Inicio, Mis juegos, capturar, el contador de FPS, cerrar el juego (A dos veces) y los recientes; LB y RB cambian de pestaña. Mientras está abierta, el juego no recibe el mando ni las teclas.",
+            "Páginas nuevas: Mis juegos (biblioteca, historial, añadir y administrar), Buscar con teclado en pantalla, Perfil (nombre, imagen y color; los juegos con Hyper ven tu nombre), Logros, Capturas y Ajustes por categorías.",
+            "Hitos de Hyper30X en lugar de logros: seis por juego que suman 100 puntos (primera partida, juego preparado, primera captura, diez horas, maratón de tres horas seguidas y cincuenta horas), cada uno con su aviso.",
+            "Capturas: F12 o la guía guardan la pantalla del juego en PNG, en capturas\\<juego> dentro de la carpeta de datos; se ven en Capturas y se borran a la papelera.",
+            "Avisos arriba a la derecha: hitos, capturas, el mando conectado o desconectado y la batería baja.",
+            "Lo de Big Picture va aparte, en consola.toml: el perfil, los juegos con su tiempo jugado, los hitos y las últimas 200 sesiones.",
+            "Windows abre su Game Bar con el botón central: Ajustes → Mando lleva a apagarlo para que abra la guía.",
+            "Con los motores de otros autores la guía se ve, pero el juego también recibe lo que pulses y no sabe tu nombre; el F1 de VIctory-NVIDIA sigue siendo su menú.",
+        ],
+    },
+    Release {
         version: "1.1.0",
         date: "2026-11-30",
         title: "Motores, Config con idioma, contador de FPS y mando opcional",

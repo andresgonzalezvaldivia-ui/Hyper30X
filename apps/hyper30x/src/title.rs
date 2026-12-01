@@ -3,7 +3,7 @@
 //! Series titles; a Windows program picked by mistake (a launcher, a tool)
 //! is turned away before it starts.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What the manifest says of a title.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +12,26 @@ pub struct XboxTitle {
     /// the executable's file name).
     pub name: String,
     pub title_id: u32,
+    /// Who published it (`PublisherDisplayName`).
+    pub publisher: Option<String>,
+    /// The title's own images, in the user's copy.
+    pub visuals: Visuals,
+}
+
+/// The images the manifest's `ShellVisuals` names, each only if its file is
+/// there: read when shown, never copied.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Visuals {
+    /// `Square480x480Logo`.
+    pub logo: Option<PathBuf>,
+    /// `Square150x150Logo`.
+    pub tile: Option<PathBuf>,
+    /// `SplashScreenImage`, 1920x1080.
+    pub splash: Option<PathBuf>,
+    /// `StoreLogo`.
+    pub store_logo: Option<PathBuf>,
+    /// `BackgroundColor`, `#RRGGBB`.
+    pub background: Option<[u8; 3]>,
 }
 
 /// The title `exe` is, or why it is none.
@@ -46,7 +66,45 @@ pub fn check(exe: &Path) -> Result<XboxTitle, String> {
         .find(|n| !n.trim().is_empty())
         .unwrap_or(file);
     let title_id = hyper30x_hle::runtime::Title::from_manifest(&manifest).id;
-    Ok(XboxTitle { name, title_id })
+    let publisher = attribute(&manifest, "ShellVisuals", "PublisherDisplayName")
+        .into_iter()
+        .find(|p| !p.trim().is_empty());
+    Ok(XboxTitle {
+        name,
+        title_id,
+        publisher,
+        visuals: visuals(&manifest, folder),
+    })
+}
+
+/// The images `ShellVisuals` names, found in `folder`.
+fn visuals(manifest: &str, folder: &Path) -> Visuals {
+    let image = |attr: &str| {
+        attribute(manifest, "ShellVisuals", attr)
+            .into_iter()
+            .find(|v| !v.trim().is_empty())
+            .map(|v| folder.join(v.trim()))
+            .filter(|path| path.is_file())
+    };
+    Visuals {
+        logo: image("Square480x480Logo"),
+        tile: image("Square150x150Logo"),
+        splash: image("SplashScreenImage"),
+        store_logo: image("StoreLogo"),
+        background: attribute(manifest, "ShellVisuals", "BackgroundColor")
+            .first()
+            .and_then(|c| parse_color(c)),
+    }
+}
+
+/// `#RRGGBB` as its three bytes.
+fn parse_color(text: &str) -> Option<[u8; 3]> {
+    let hex = text.trim().strip_prefix('#')?;
+    if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
 /// The value of attribute `name` on every `<tag ...>` element, comments
@@ -112,21 +170,50 @@ fn value_of(element: &str, name: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const MANIFEST: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+    const MANIFEST: &str = r##"<?xml version="1.0" encoding="utf-8"?>
 <Game configVersion="1">
   <Identity Name="Studio.Game" Publisher="CN=x" Version="1.0.2.1"/>
   <!-- <Executable Name="old.exe"/> -->
   <ExecutableList>
     <Executable Name="game_scarlett_master.exe" Id="Game" TargetDeviceFamily="Scarlett" />
   </ExecutableList>
-  <ShellVisuals DefaultDisplayName="Un Juego &amp; Más" Description="d"/>
+  <ShellVisuals DefaultDisplayName="Un Juego &amp; Más" PublisherDisplayName="Estudio"
+    Square480x480Logo="logo480.png" SplashScreenImage="splash.png"
+    BackgroundColor="#1A2B3C" Description="d"/>
   <TitleId>7952987A</TitleId>
-</Game>"#;
+</Game>"##;
 
+    /// The manifest and one of the two images it names (synthetic bytes).
     fn folder() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("MicrosoftGame.config"), MANIFEST).unwrap();
+        std::fs::write(dir.path().join("logo480.png"), b"not a picture").unwrap();
         dir
+    }
+
+    #[test]
+    fn the_shell_visuals_point_at_the_games_own_images() {
+        let dir = folder();
+        let title = check(&dir.path().join("game_scarlett_master.exe")).unwrap();
+        assert_eq!(title.visuals.logo, Some(dir.path().join("logo480.png")));
+        assert_eq!(title.publisher.as_deref(), Some("Estudio"));
+        assert_eq!(title.visuals.background, Some([0x1A, 0x2B, 0x3C]));
+    }
+
+    #[test]
+    fn a_missing_image_is_left_out() {
+        let dir = folder();
+        let title = check(&dir.path().join("game_scarlett_master.exe")).unwrap();
+        assert_eq!(title.visuals.splash, None);
+        assert_eq!(title.visuals.tile, None);
+    }
+
+    #[test]
+    fn the_background_colour_is_read() {
+        assert_eq!(parse_color("#1A2B3C"), Some([0x1A, 0x2B, 0x3C]));
+        assert_eq!(parse_color("#000000"), Some([0, 0, 0]));
+        assert_eq!(parse_color("rojo"), None);
+        assert_eq!(parse_color("#12345"), None);
     }
 
     #[test]

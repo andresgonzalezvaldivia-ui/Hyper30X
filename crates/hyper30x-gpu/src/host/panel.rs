@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -64,8 +64,21 @@ fn shown() -> &'static AtomicBool {
     SHOWN.get_or_init(|| AtomicBool::new(asked()))
 }
 
-/// F3 was pressed since the last call, with one of our windows in front.
+/// Whether the launcher asked to show or hide the counter an odd number of
+/// times since the last look (`now`: its requests so far, Big Picture's
+/// guide through `console_ipc`).
+fn requested(last: &AtomicU32, now: u32) -> bool {
+    let before = last.swap(now, Ordering::Relaxed);
+    now.wrapping_sub(before) % 2 == 1
+}
+
+/// F3 was pressed since the last call, with one of our windows in front, or
+/// the launcher asked for the counter.
 fn pressed() -> bool {
+    static REQUESTS: AtomicU32 = AtomicU32::new(0);
+    if requested(&REQUESTS, hyper30x_core::console_ipc::panel_requests()) {
+        return true;
+    }
     static DOWN: AtomicBool = AtomicBool::new(false);
     // SAFETY: a plain query.
     let down = unsafe { GetAsyncKeyState(i32::from(VK_F3)) } < 0;
@@ -931,6 +944,18 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_request_from_the_launcher_flips_the_counter_once() {
+        let last = std::sync::atomic::AtomicU32::new(0);
+        assert!(!requested(&last, 0));
+        assert!(requested(&last, 1));
+        assert_eq!(last.load(Ordering::Relaxed), 1);
+        assert!(!requested(&last, 1));
+        // Two requests between two looks: shown, then hidden again.
+        assert!(!requested(&last, 3));
+        assert_eq!(last.load(Ordering::Relaxed), 3);
+    }
 
     /// Every character the HUD uses has its own picture, and no two look alike.
     #[test]

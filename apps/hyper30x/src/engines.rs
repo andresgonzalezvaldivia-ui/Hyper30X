@@ -33,6 +33,9 @@ pub struct Engine {
     pub source: &'static str,
     /// Hyper30X's own: no folder of its own.
     pub builtin: bool,
+    /// Keys it uses itself (virtual-key codes): the launcher does not take
+    /// them (the guide's, the capture's) while it runs.
+    pub own_keys: &'static [u8],
 }
 
 pub const ENGINES: &[Engine] = &[
@@ -45,6 +48,7 @@ pub const ENGINES: &[Engine] = &[
         about: "El de Hyper30X: Belobug con las mejoras medidas en un Ryzen 9 5950X con una RX 6950 XT, el modo de poca memoria y las teclas de GTA V.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
         builtin: true,
+        own_keys: &[],
     },
     Engine {
         id: "hyper-nvidia",
@@ -55,6 +59,7 @@ pub const ENGINES: &[Engine] = &[
         about: "El de Hyper30X para NVIDIA: sin los parches que leen la memoria del juego a través del bus (en NVIDIA bajan a 3 FPS, según VIctory-NVIDIA). Sin probar en una NVIDIA.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
         builtin: true,
+        own_keys: &[],
     },
     Engine {
         id: "belobug",
@@ -65,6 +70,7 @@ pub const ENGINES: &[Engine] = &[
         about: "La base de Hyper30X tal cual, con los ajustes de su scripts/play.ps1 y, con menos de 64 GB de RAM, su modo de poca memoria (sin él, en un PC de 32 GB la GPU se cae al empezar). Su repositorio ya no está en GitHub; esta es su última versión.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug",
         builtin: false,
+        own_keys: &[],
     },
     Engine {
         id: "victory-amd",
@@ -75,6 +81,7 @@ pub const ENGINES: &[Engine] = &[
         about: "Para Radeon RX 6000 o más nueva, con ajustes según la VRAM, la RAM y los hilos del PC (los de su lanzador). Va desde 8 GB de VRAM y 16 GB de RAM.",
         source: "https://github.com/eikkapine/victory-amd",
         builtin: false,
+        own_keys: &[],
     },
     Engine {
         id: "victory-nvidia",
@@ -85,6 +92,8 @@ pub const ENGINES: &[Engine] = &[
         about: "Para GeForce: DLSS y su generación de frames (con los archivos de NVIDIA, que pide al empezar), menú F1 en el juego. En una Radeon (RX 6950 XT, 32 GB) se cerró al empezar la partida.",
         source: "https://github.com/trustno1-coder/VIctory-NVIDIA",
         builtin: false,
+        // Its menu.
+        own_keys: &[0x70],
     },
 ];
 
@@ -723,6 +732,17 @@ mod tests {
         };
         let start = start_at(engine, &nvidia, "victory.exe".into(), ".".into());
         assert!(start.args.windows(2).any(|p| p == ["--dlss", "quality"]));
+    }
+
+    #[test]
+    fn victory_nvidia_keeps_its_menu_key() {
+        assert_eq!(by_id("victory-nvidia").unwrap().own_keys, [0x70]);
+        assert!(
+            ENGINES
+                .iter()
+                .filter(|e| e.builtin)
+                .all(|e| e.own_keys.is_empty())
+        );
     }
 
     #[test]

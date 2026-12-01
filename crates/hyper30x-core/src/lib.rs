@@ -5,8 +5,12 @@
 //!   game-derived data into the source tree.
 //! * [`logging`]: one tracing setup for all binaries.
 //! * [`keys`]: the keyboard and mouse actions and their GTA V keys.
+//! * [`gamertag`]: the player's name a title is given.
+//! * [`console_ipc`]: what the launcher tells the engine it started.
 
 pub mod config;
+pub mod console_ipc;
+pub mod gamertag;
 pub mod keys;
 pub mod logging;
 pub mod policy;

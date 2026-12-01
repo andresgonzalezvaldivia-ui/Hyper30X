@@ -56,7 +56,67 @@ pub const USER_NOT_FOUND: HRESULT = 0x8924_5104_u32 as i32;
 
 pub const XUID: u64 = 0x0009_0000_0000_0001;
 pub const LOCAL_ID: u64 = 1;
-const GAMERTAG: &str = "Player";
+/// What a title is told the player is called: the name chosen in Big
+/// Picture's profile (`HYPER30X_GAMERTAG`), else "Player".
+fn gamertag() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| gamertag_from(std::env::var_os("HYPER30X_GAMERTAG").as_deref()))
+}
+
+/// [`gamertag`] for a value of `HYPER30X_GAMERTAG`: a valid name
+/// ([`hyper30x_core::gamertag::valid`]), else "Player".
+fn gamertag_from(value: Option<&std::ffi::OsStr>) -> String {
+    value
+        .and_then(|v| hyper30x_core::gamertag::valid(&v.to_string_lossy()))
+        .unwrap_or_else(|| "Player".to_owned())
+}
+
+/// What a title is told for `component` of the name `name`
+/// (`XUserGamertagComponent`: classic 0, modern 1, modern suffix 2, unique
+/// modern 3). There is no suffix, so it is empty and the modern ones are
+/// the name itself; the classic one is plain ASCII of 15 bytes at most, as
+/// an Xbox's, to fit the 16 bytes titles give it.
+fn component_text(component: u32, name: &str) -> std::borrow::Cow<'_, str> {
+    const CLASSIC: u32 = 0;
+    const MODERN_SUFFIX: u32 = 2;
+    match component {
+        MODERN_SUFFIX => "".into(),
+        CLASSIC => classic(name).into(),
+        _ => name.into(),
+    }
+}
+
+/// `name` as a classic gamertag: accents taken off their letters, what is
+/// not an ASCII letter, digit or space left out, 15 at most; "Player" when
+/// nothing is left.
+fn classic(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+            'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' => 'A',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'É' | 'È' | 'Ë' | 'Ê' => 'E',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'Í' | 'Ì' | 'Ï' | 'Î' => 'I',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => 'O',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'Ú' | 'Ù' | 'Ü' | 'Û' => 'U',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ç' => 'c',
+            'Ç' => 'C',
+            c => c,
+        })
+        .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
+        .take(15)
+        .collect();
+    match plain.trim() {
+        "" => "Player".to_owned(),
+        plain => plain.to_owned(),
+    }
+}
 
 /// The only user; a handle is its address, duplicating and closing are free.
 pub struct User;
@@ -154,9 +214,7 @@ extern "system" fn get_is_guest(_: This, _: Handle, out: *mut bool) -> HRESULT {
 extern "system" fn get_state(_: This, _: Handle, out: *mut u32) -> HRESULT {
     put(out, 0)
 }
-/// The user's gamertag as the component asked for (`XUserGamertagComponent`):
-/// it has no suffix, so the modern suffix is empty and every other component
-/// (classic, modern, unique modern) is the name itself.
+/// The user's gamertag as the component asked for ([`component_text`]).
 extern "system" fn get_gamertag(
     _: This,
     _: Handle,
@@ -165,12 +223,7 @@ extern "system" fn get_gamertag(
     buffer: *mut u8,
     used: *mut usize,
 ) -> HRESULT {
-    const MODERN_SUFFIX: u32 = 2;
-    let text = match component {
-        MODERN_SUFFIX => "",
-        _ => GAMERTAG,
-    };
-    put_string(text, size, buffer, used)
+    put_string(&component_text(component, gamertag()), size, buffer, used)
 }
 /// Granted; deny reason 0 (none).
 extern "system" fn check_privilege(
@@ -328,6 +381,28 @@ mod tests {
     use super::*;
     use crate::modules::xasync::E_NOT_SUFFICIENT_BUFFER;
     use crate::modules::xgameruntime::method as slot;
+
+    #[test]
+    fn the_gamertag_comes_from_hyper30x_gamertag_or_is_player() {
+        use std::ffi::OsStr;
+        assert_eq!(gamertag_from(Some(OsStr::new("Ñandú 2"))), "Ñandú 2");
+        assert_eq!(gamertag_from(Some(OsStr::new("  Ana "))), "Ana");
+        assert_eq!(gamertag_from(Some(OsStr::new("x@y"))), "Player");
+        assert_eq!(gamertag_from(None), "Player");
+    }
+
+    #[test]
+    fn the_classic_gamertag_is_plain_ascii_of_15_bytes_at_most() {
+        // Classic 0, modern 1, its suffix 2, unique modern 3.
+        // 17 bytes in UTF-8: past the 16 a classic gamertag gets.
+        assert_eq!(component_text(0, "Ñandú Pingüino"), "Nandu Pinguino");
+        assert_eq!(component_text(0, "Ñandú 2"), "Nandu 2");
+        assert_eq!(component_text(0, "東京"), "Player");
+        assert!(component_text(0, &"é".repeat(15)).len() <= 15);
+        assert_eq!(component_text(1, "Ñandú Pingüino"), "Ñandú Pingüino");
+        assert_eq!(component_text(2, "Ñandú"), "");
+        assert_eq!(component_text(3, "Ñandú"), "Ñandú");
+    }
 
     #[test]
     fn a_gamertag_without_a_suffix_has_an_empty_modern_suffix() {

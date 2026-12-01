@@ -1,24 +1,45 @@
 //! Big Picture: the launcher over the whole screen, for a controller (the
-//! first one connected; the keyboard and the mouse work as well).
+//! first one connected; the keyboard and the mouse work as well), laid out
+//! like a console's home but drawn here: no logo, icon or font of any
+//! console maker's, each game with its own logo and art.
 //!
-//! It opens with the logo, then shows the game with JUGAR and, in a row
-//! below, the options: performance profile, size, Series S, preparing the
-//! game, the desktop window and leaving. A (or Enter) chooses, B (or Esc)
-//! goes back. JUGAR starts the game without its console and says so,
-//! "Iniciando juego…" and "Entrando…" once the game's window is up, then
-//! hands the screen to the game; when the game ends it comes back to the
-//! front with what happened.
+//! It opens with the logo, then the home: the player and the shortcuts
+//! above, the row of games with the chosen one's art behind, the cards
+//! below. Its pages (Mis juegos, Buscar, Perfil, Logros, Capturas, Ajustes,
+//! Controles) go back with B (or Esc); A (or Enter) chooses. The guide (the
+//! centre button, F1) opens over the page, or over the game in the overlay.
+//! Playing says "Iniciando juego…" and "Entrando…" once the game's window
+//! is up, then hands the screen to the game; when the game ends it comes
+//! back to the front with what happened.
 
+mod achievements;
+mod art;
+mod captures;
+mod controls;
+mod dialog;
+mod games;
+mod guide;
+mod home;
+mod icons;
+mod keyboard;
+mod nav;
+mod notices;
+mod overlay;
+mod player;
+mod search;
+mod settings;
+
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, Id, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, vec2,
 };
 
+use super::Launcher;
 use super::gamepad::{Pad, Press};
-use super::i18n::{tr, trf};
-use super::theme::{self, ACCENT, BORDER, ERROR, MUTED, OK, SUBTLE, TEXT, WARNING, mix};
-use super::{Launcher, Mode, RESOLUTIONS};
+use super::i18n::tr;
+use super::theme::{self, ACCENT, BORDER, ERROR, MUTED, OK, SUBTLE, TEXT, mix};
 use crate::profile::Profile;
 
 /// How long the opening lasts, in seconds.
@@ -35,19 +56,82 @@ const CAP: Color32 = Color32::from_rgb(0x26, 0x28, 0x2E);
 pub(super) struct State {
     /// When the opening began; `None` once it is over or skipped.
     opening: Option<Instant>,
-    /// The thing chosen with A: on the start screen a tile of [`TILES`],
-    /// on the end screen one of its buttons.
+    /// The thing chosen with A on a page's list (the end screen's buttons).
     focus: usize,
     screen: Screen,
+    /// The pages opened before this one: B goes back to the last.
+    back: Vec<Screen>,
     pad: Pad,
     launch: Option<Launch>,
+    /// The games' and the player's pictures.
+    art: art::Art,
+    /// A question over the page, and what a yes does.
+    dialog: Option<(dialog::Confirm, Ask)>,
+    /// The focus on the home.
+    home: nav::HomeFocus,
+    /// The home is shown anew: its focus goes to the first game.
+    home_fresh: bool,
+    /// What each library game's manifest says (read once): its images.
+    titles: HashMap<u32, Option<crate::title::XboxTitle>>,
+    /// The home's background, and the one it fades from.
+    backdrop: home::Backdrop,
+    /// The game to start once the one running has closed.
+    pending: Option<u32>,
+    /// Mis juegos' own state.
+    games: games::GamesState,
+    /// Buscar's own state.
+    search: search::SearchState,
+    /// Perfil's own state.
+    player: player::PlayerState,
+    /// Logros' own state.
+    achievements: achievements::AchievementsState,
+    /// Capturas' own state.
+    captures: captures::CapturesState,
+    /// Ajustes' own state.
+    settings: settings::SettingsState,
+    /// A page is writing with the keyboard: Enter accepts, Space and the
+    /// letters write (into `typed`).
+    typing: bool,
+    /// What the PC's keyboard wrote this frame, while `typing`.
+    typed: Vec<String>,
+    /// The guide, over the page or over the game.
+    guide: guide::Guide,
+    /// The presses heard for the overlay, not yet used.
+    injected: Vec<Press>,
+    /// When to take the capture asked for.
+    capture_at: Option<Instant>,
+    /// A capture being written.
+    writing: Option<overlay::Writing>,
+    /// The controller as last seen, for its notices.
+    pad_seen: Option<bool>,
+    battery_seen: Option<super::gamepad::Battery>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Home,
+    Games,
+    Search,
+    Player,
+    Achievements,
+    Captures,
+    Settings,
+    Controls,
     Launching,
     Ended,
+}
+
+/// What a yes to the question over the page does (each page adds its own).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Ask {
+    /// Take the game off the library (its milestones and sessions stay).
+    RemoveGame(u32),
+    /// Close the game running and start this one.
+    SwitchGame(u32),
+    /// Send this capture to the recycle bin.
+    DeleteCapture(std::path::PathBuf),
+    /// Delete the launcher's cache.
+    ClearCache,
 }
 
 /// The game started from here, until it ends.
@@ -58,30 +142,6 @@ struct Launch {
     handed: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tile {
-    Play,
-    Optimize,
-    Profile,
-    Resolution,
-    SeriesS,
-    Prepare,
-    Desktop,
-    Quit,
-}
-
-/// JUGAR, then the row below it.
-const TILES: [Tile; 8] = [
-    Tile::Play,
-    Tile::Optimize,
-    Tile::Profile,
-    Tile::Resolution,
-    Tile::SeriesS,
-    Tile::Prepare,
-    Tile::Desktop,
-    Tile::Quit,
-];
-
 /// The buttons of the end screen.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum After {
@@ -91,13 +151,44 @@ enum After {
 }
 
 impl State {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(ctx: &egui::Context) -> Self {
         State {
             opening: Some(Instant::now()),
             focus: 0,
-            screen: Screen::Home,
+            screen: first_page(),
+            back: Vec::new(),
             pad: Pad::default(),
             launch: None,
+            art: art::Art::new(ctx),
+            dialog: None,
+            home: nav::HomeFocus::start(nav::HomeCounts {
+                top: 6,
+                row: 0,
+                cards: 4,
+            }),
+            home_fresh: true,
+            titles: HashMap::new(),
+            backdrop: home::Backdrop::default(),
+            pending: None,
+            games: games::GamesState::default(),
+            search: search::SearchState::default(),
+            player: player::PlayerState::default(),
+            achievements: achievements::AchievementsState::default(),
+            captures: captures::CapturesState::default(),
+            settings: settings::SettingsState::default(),
+            typing: false,
+            typed: Vec::new(),
+            // `HYPER30X_BIG_PAGE=guia`: open with the guide over the home (for
+            // checking it).
+            guide: guide::Guide {
+                open: std::env::var("HYPER30X_BIG_PAGE").as_deref() == Ok("guia"),
+                ..guide::Guide::default()
+            },
+            injected: Vec::new(),
+            capture_at: None,
+            writing: None,
+            pad_seen: None,
+            battery_seen: None,
         }
     }
 
@@ -105,9 +196,25 @@ impl State {
     pub(super) fn restart(&mut self) {
         self.opening = Some(Instant::now());
         self.focus = 0;
+        self.home_fresh = true;
         if self.screen == Screen::Ended {
             self.screen = Screen::Home;
         }
+    }
+
+    /// Opens `screen` over the current one (B comes back).
+    fn open(&mut self, screen: Screen) {
+        if screen != self.screen {
+            self.back.push(self.screen);
+            self.screen = screen;
+            self.focus = 0;
+        }
+    }
+
+    /// Back to the page before, or the home.
+    fn go_back(&mut self) {
+        self.screen = self.back.pop().unwrap_or(Screen::Home);
+        self.focus = 0;
     }
 }
 
@@ -117,29 +224,20 @@ impl Launcher {
         let focused = ctx.input(|i| i.focused);
         let (presses, quiet) = self.presses(ctx, focused);
         self.follow_game(ctx);
+        self.pad_notices();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BACK_BOTTOM))
             .show(ctx, |ui| {
-                let rect = ui.max_rect();
-                let s = scale(rect);
-                background(ui.painter(), rect);
-                match self.big.screen {
-                    Screen::Home => self.home(ui, rect, s, &presses, quiet),
-                    Screen::Launching => self.launching(ui, rect, s),
-                    Screen::Ended => self.ended(ui, rect, s, &presses, quiet),
-                }
-                if let Some(at) = self.big.opening {
-                    let t = at.elapsed().as_secs_f32();
-                    if t < OPENING {
-                        opening(ui.painter(), rect, s, t);
-                    } else {
-                        self.big.opening = None;
-                    }
-                }
+                // The whole window, past the panel's margins.
+                let rect = ui.ctx().content_rect();
+                ui.set_clip_rect(rect);
+                self.big_picture_body(ui, rect, presses, quiet);
             });
         let busy = self.big.opening.is_some()
             || self.big.screen == Screen::Launching
-            || self.preparing_any();
+            || self.preparing_any()
+            || !self.notices.is_idle()
+            || self.big.guide.open;
         ctx.request_repaint_after(if !focused {
             Duration::from_millis(400)
         } else if busy {
@@ -149,17 +247,205 @@ impl Launcher {
         });
     }
 
+    /// Big Picture's page in `rect` (the window's, or the overlay's over the
+    /// game), with the guide over it while it is open there.
+    pub(super) fn big_picture_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        presses: Vec<Press>,
+        quiet: bool,
+    ) {
+        {
+            {
+                let s = scale(rect);
+                background(ui.painter(), rect);
+                // Without a game, the centre button (or F1) opens the guide
+                // over the page; with one, the overlay's thread hears it.
+                let mut just_opened = false;
+                if !self.big.guide.open && self.game.is_none() && presses.contains(&Press::Guide) {
+                    self.open_guide(false);
+                    just_opened = true;
+                }
+                let guide_here = self.big.guide.open && !self.big.guide.over_game;
+                // With a question or the guide over the page, the presses
+                // are theirs.
+                let (page_presses, page_quiet) = if self.big.dialog.is_some() || guide_here {
+                    (Vec::new(), true)
+                } else {
+                    (presses.clone(), quiet)
+                };
+                self.big.typing = false;
+                match self.big.screen {
+                    Screen::Games => self.games_page(ui, rect, s, &page_presses, page_quiet),
+                    Screen::Player => {
+                        let typed = std::mem::take(&mut self.big.typed);
+                        self.player_page(ui, rect, s, &page_presses, &typed, page_quiet);
+                    }
+                    Screen::Achievements => self.achievements_page(ui, rect, s, &page_presses),
+                    Screen::Captures => self.captures_page(ui, rect, s, &page_presses),
+                    Screen::Settings => self.settings_page(ui, rect, s, &page_presses),
+                    Screen::Controls => self.controls_page(ui, rect, s, &page_presses),
+                    Screen::Search => {
+                        let typed = std::mem::take(&mut self.big.typed);
+                        self.search_page(ui, rect, s, &page_presses, &typed, page_quiet);
+                    }
+                    Screen::Home => self.home(ui, rect, s, &page_presses, page_quiet),
+                    Screen::Launching => self.launching(ui, rect, s),
+                    Screen::Ended => self.ended(ui, rect, s, &page_presses, page_quiet),
+                }
+                if let Some((question, ask)) = &mut self.big.dialog {
+                    let accent = accent_of(&self.consola);
+                    if let Some(yes) = question.show(ui, rect, s, accent, &presses) {
+                        let ask = ask.clone();
+                        self.big.dialog = None;
+                        if yes {
+                            self.confirmed(ask);
+                        }
+                    }
+                }
+                if guide_here {
+                    if !just_opened && let Some(action) = self.guide_press(&presses) {
+                        self.guide_do(action);
+                    }
+                    if self.big.guide.open && !self.big.guide.over_game {
+                        let panel =
+                            Rect::from_min_size(rect.min, vec2(rect.width() * 0.3, rect.height()));
+                        self.paint_guide(ui, panel);
+                    }
+                }
+                if let Some(notice) = self.notices.current(Instant::now()) {
+                    notices::paint(ui.painter(), rect, s, notice, accent_of(&self.consola));
+                }
+                if let Some(at) = self.big.opening {
+                    let t = at.elapsed().as_secs_f32();
+                    if t < OPENING {
+                        opening(ui.painter(), rect, s, t);
+                    } else {
+                        self.big.opening = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The controller coming, going or running low, while no game runs (with
+    /// one, its thread tells it).
+    fn pad_notices(&mut self) {
+        use crate::consola::notices::{Notice, NoticeKind};
+        if self.global.is_some() {
+            return;
+        }
+        let notice = |kind, title: &str| Notice {
+            kind,
+            title: tr(title).to_owned(),
+            detail: String::new(),
+        };
+        let connected = self.big.pad.connected();
+        if let Some(was) = self.big.pad_seen
+            && was != connected
+        {
+            self.notices.push(if connected {
+                notice(NoticeKind::PadOn, "Mando conectado")
+            } else {
+                notice(NoticeKind::PadOff, "Mando desconectado")
+            });
+        }
+        self.big.pad_seen = Some(connected);
+        let battery = self.big.pad.battery();
+        if super::global_input::battery_notice(self.big.battery_seen, battery) {
+            self.notices
+                .push(notice(NoticeKind::BatteryLow, "Batería baja"));
+        }
+        self.big.battery_seen = battery;
+    }
+
+    /// What the game's thread heard for Big Picture: the guide opens or
+    /// closes over the game, a capture, a press for the overlay.
+    pub(super) fn heard_while_playing(&mut self, item: super::global_input::Global) {
+        use super::global_input::Global;
+        match item {
+            Global::Guide => {
+                if self.big.guide.open {
+                    self.close_guide();
+                } else {
+                    self.open_guide(true);
+                }
+            }
+            Global::Capture => self.capture_soon(),
+            Global::Press(press) => {
+                if self.big.guide.open && self.big.guide.over_game {
+                    self.big.injected.push(press);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The overlay over the game, each frame.
+    pub(super) fn over_game(&mut self, ctx: &egui::Context) {
+        self.overlay(ctx);
+    }
+
+    /// A yes to the question over the page.
+    fn confirmed(&mut self, ask: Ask) {
+        match ask {
+            Ask::RemoveGame(title_id) => {
+                self.big.titles.remove(&title_id);
+                self.consola.remove_game(title_id);
+                self.save_console();
+            }
+            Ask::SwitchGame(title_id) => {
+                self.close_game();
+                self.big.pending = Some(title_id);
+            }
+            Ask::DeleteCapture(path) => self.delete_capture(path),
+            Ask::ClearCache => self.clear_cache(),
+        }
+    }
+
+    /// The game asked for once the one running has closed: as Big
+    /// Picture's JUGAR, or the desktop window's.
+    pub(super) fn start_pending(&mut self) {
+        if self.game.is_some() {
+            return;
+        }
+        if let Some(title_id) = self.big.pending.take()
+            && self.select_game(title_id)
+        {
+            if self.mode == super::Mode::BigPicture {
+                self.play_big();
+            } else {
+                self.start_game(false);
+            }
+        }
+    }
+
     /// What the controller and the keyboard pressed, and whether this frame
     /// is to ignore clicks (one just ended the opening). Nothing while the
     /// window is not in front (the game is).
     fn presses(&mut self, ctx: &egui::Context, focused: bool) -> (Vec<Press>, bool) {
-        if !focused {
+        if !focused || look_only() {
             self.big.pad.forget();
             return (Vec::new(), true);
         }
         let mut presses = self.big.pad.poll();
-        ctx.input(|i| {
-            for (key, press) in [
+        let typing = self.big.typing;
+        // Writing, Enter accepts the text and Space and the letters write.
+        let keys: &[(Key, Press)] = if typing {
+            &[
+                (Key::ArrowUp, Press::Up),
+                (Key::ArrowDown, Press::Down),
+                (Key::ArrowLeft, Press::Left),
+                (Key::ArrowRight, Press::Right),
+                (Key::Enter, Press::Menu),
+                (Key::Escape, Press::Back),
+                (Key::Backspace, Press::Back),
+                (Key::Delete, Press::X),
+                (Key::F1, Press::Guide),
+            ]
+        } else {
+            &[
                 (Key::ArrowUp, Press::Up),
                 (Key::ArrowDown, Press::Down),
                 (Key::ArrowLeft, Press::Left),
@@ -168,12 +454,29 @@ impl Launcher {
                 (Key::Space, Press::Accept),
                 (Key::Escape, Press::Back),
                 (Key::Backspace, Press::Back),
-            ] {
+                (Key::PageUp, Press::Lb),
+                (Key::PageDown, Press::Rb),
+                (Key::Tab, Press::Menu),
+                (Key::Delete, Press::Y),
+                (Key::F1, Press::Guide),
+            ]
+        };
+        let mut typed = Vec::new();
+        ctx.input(|i| {
+            for &(key, press) in keys {
                 if i.key_pressed(key) {
                     presses.push(press);
                 }
             }
+            if typing {
+                for event in &i.events {
+                    if let egui::Event::Text(text) = event {
+                        typed.push(text.clone());
+                    }
+                }
+            }
         });
+        self.big.typed = typed;
         let clicked = ctx.input(|i| i.pointer.any_click());
         if self.big.opening.is_some() && (!presses.is_empty() || clicked) {
             // What skips the opening does nothing else.
@@ -230,95 +533,6 @@ impl Launcher {
         }
     }
 
-    fn activate(&mut self, tile: Tile, ctx: &egui::Context) {
-        match tile {
-            Tile::Play => self.play_big(),
-            Tile::Optimize => {
-                if !self.is_recommended() {
-                    self.apply_recommended();
-                }
-            }
-            Tile::Profile => {
-                self.profile = match self.profile {
-                    Profile::Fast => Profile::Ultra,
-                    Profile::Ultra => Profile::Safe,
-                    Profile::Safe => Profile::Fast,
-                };
-                self.save();
-            }
-            Tile::Resolution => {
-                let at = RESOLUTIONS
-                    .iter()
-                    .position(|r| *r == self.resolution)
-                    .unwrap_or(0);
-                self.resolution = RESOLUTIONS[(at + 1) % RESOLUTIONS.len()].to_owned();
-                self.save();
-            }
-            Tile::SeriesS => {
-                self.series_s = !self.series_s;
-                self.save();
-            }
-            Tile::Prepare => {
-                if matches!(self.title, Some(Ok(_))) && !self.preparing_any() && self.game.is_none()
-                {
-                    self.prepare(true);
-                }
-            }
-            Tile::Desktop => self.set_mode(Mode::Desktop, ctx),
-            Tile::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-        }
-    }
-
-    /// A tile's name, what it is set to, and that line's colour.
-    fn tile_text(&self, tile: Tile) -> (&'static str, String, Color32) {
-        let (name, value, color) = match tile {
-            Tile::Play => ("Jugar", String::new(), MUTED),
-            Tile::Optimize => {
-                if self.is_recommended() {
-                    ("Optimizar", "En uso".to_owned(), OK)
-                } else {
-                    ("Optimizar", "Aplicar".to_owned(), ACCENT)
-                }
-            }
-            Tile::Profile => (
-                "Rendimiento",
-                super::profile_label(self.profile).to_owned(),
-                MUTED,
-            ),
-            Tile::Resolution => (
-                "Resolución",
-                if self.resolution == "auto" {
-                    trf("Auto: {what}", &[("what", &self.effective_resolution())])
-                } else {
-                    self.effective_resolution()
-                },
-                if self.oversized() { WARNING } else { MUTED },
-            ),
-            Tile::SeriesS => (
-                "Series S",
-                if self.series_s {
-                    "Activado"
-                } else {
-                    "Desactivado"
-                }
-                .to_owned(),
-                MUTED,
-            ),
-            Tile::Prepare => {
-                if self.preparing_any() {
-                    ("Preparar", "Preparando…".to_owned(), ACCENT)
-                } else if self.prepared {
-                    ("Preparar", "Listo".to_owned(), OK)
-                } else {
-                    ("Preparar", "Sin preparar".to_owned(), WARNING)
-                }
-            }
-            Tile::Desktop => ("Escritorio", "Ventana normal".to_owned(), MUTED),
-            Tile::Quit => ("Salir", "Cerrar Hyper30X".to_owned(), MUTED),
-        };
-        (tr(name), tr(&value).to_owned(), color)
-    }
-
     /// The mouse over `rect` takes the focus there when it moves; a click
     /// chooses it.
     fn focusable(
@@ -334,179 +548,6 @@ impl Launcher {
             self.big.focus = key.1;
         }
         response.clicked() && !quiet
-    }
-
-    /// The start screen: the game with JUGAR, the options below.
-    fn home(&mut self, ui: &mut egui::Ui, rect: Rect, s: f32, presses: &[Press], quiet: bool) {
-        let painter = ui.painter().clone();
-        top_bar(&painter, rect, s, self.big.pad.connected());
-        let last = TILES.len() - 1;
-        let mut chosen = None;
-        for press in presses {
-            match (*press, self.big.focus) {
-                (Press::Down | Press::Right, 0) => self.big.focus = 1,
-                (Press::Up, _) => self.big.focus = 0,
-                (Press::Left, f) if f > 0 => self.big.focus = f - 1,
-                (Press::Right, f) if f > 0 => self.big.focus = (f + 1).min(last),
-                (Press::Accept, f) => chosen = Some(f),
-                _ => {}
-            }
-        }
-        // The game.
-        let margin = 56.0 * s;
-        let top = rect.top() + 112.0 * s;
-        let height = (rect.height() * 0.42).max(300.0 * s);
-        let hero = Rect::from_min_max(
-            Pos2::new(rect.left() + margin, top),
-            Pos2::new(rect.right() - margin, top + height),
-        );
-        painter.rect(
-            hero,
-            CornerRadius::same(radius(10.0, s)),
-            Color32::from_rgb(0x15, 0x17, 0x1B),
-            Stroke::new(1.0_f32, BORDER),
-            StrokeKind::Inside,
-        );
-        let mark = hero.height() * 0.78;
-        theme::paint_logo(
-            &painter,
-            Rect::from_center_size(
-                Pos2::new(hero.right() - mark * 0.62, hero.center().y),
-                Vec2::splat(mark),
-            ),
-            0.07,
-        );
-        let left = hero.left() + 44.0 * s;
-        let mut y = hero.top() + 40.0 * s;
-        painter.text(
-            Pos2::new(left, y),
-            Align2::LEFT_TOP,
-            "XBOX SERIES",
-            theme::semibold(13.0 * s),
-            SUBTLE,
-        );
-        y += 24.0 * s;
-        let name = painter.text(
-            Pos2::new(left, y),
-            Align2::LEFT_TOP,
-            self.game_name(),
-            theme::bold(48.0 * s),
-            TEXT,
-        );
-        y = name.bottom() + 10.0 * s;
-        painter.text(
-            Pos2::new(left, y),
-            Align2::LEFT_TOP,
-            self.summary(),
-            theme::regular(18.0 * s),
-            MUTED,
-        );
-        y += 34.0 * s;
-        let (line, color) = self.readiness();
-        painter.circle_filled(Pos2::new(left + 5.0 * s, y + 11.0 * s), 4.5 * s, color);
-        painter.text(
-            Pos2::new(left + 18.0 * s, y),
-            Align2::LEFT_TOP,
-            line,
-            theme::regular(16.0 * s),
-            if color == ERROR { ERROR } else { TEXT },
-        );
-        // JUGAR.
-        let play = Rect::from_min_size(
-            Pos2::new(left, hero.bottom() - 44.0 * s - 66.0 * s),
-            vec2(280.0 * s, 66.0 * s),
-        );
-        if self.focusable(ui, play, ("big-home", 0), quiet) {
-            chosen = Some(0);
-        }
-        let t = ui.ctx().animate_bool_with_time(
-            Id::new(("big-focus", 0usize)),
-            self.big.focus == 0,
-            0.14,
-        );
-        let running = self.game.is_some();
-        let ready = !running && !self.preparing_any();
-        let r = play.expand(4.0 * s * t);
-        let fill = if ready {
-            mix(Color32::from_rgb(0x2F, 0x67, 0xC8), ACCENT, t)
-        } else {
-            Color32::from_rgb(0x2A, 0x2C, 0x31)
-        };
-        painter.rect(
-            r,
-            CornerRadius::same(radius(8.0, s)),
-            fill,
-            Stroke::new(2.0 * s * t, TEXT.gamma_multiply(t)),
-            StrokeKind::Outside,
-        );
-        let label = if running {
-            "En marcha"
-        } else if self.exe.is_none() {
-            "Elegir juego"
-        } else {
-            "Jugar"
-        };
-        let text = painter.layout_no_wrap(
-            tr(label).to_owned(),
-            theme::semibold(25.0 * s),
-            Color32::WHITE,
-        );
-        let icon = 18.0 * s;
-        let gap = 14.0 * s;
-        let start = r.center().x - (icon + gap + text.size().x) / 2.0;
-        if !running && self.exe.is_some() {
-            let c = Pos2::new(start + icon * 0.45, r.center().y);
-            painter.add(egui::Shape::convex_polygon(
-                vec![
-                    c + vec2(-icon * 0.45, -icon * 0.55),
-                    c + vec2(icon * 0.6, 0.0),
-                    c + vec2(-icon * 0.45, icon * 0.55),
-                ],
-                Color32::WHITE,
-                Stroke::NONE,
-            ));
-        }
-        let text_x = if !running && self.exe.is_some() {
-            start + icon + gap
-        } else {
-            r.center().x - text.size().x / 2.0
-        };
-        painter.galley(
-            Pos2::new(text_x, r.center().y - text.size().y / 2.0),
-            text,
-            Color32::WHITE,
-        );
-        // The options.
-        let row_top = hero.bottom() + 30.0 * s;
-        let count = (TILES.len() - 1) as f32;
-        let gap = 16.0 * s;
-        let width = (hero.width() - gap * (count - 1.0)) / count;
-        let height = 112.0 * s;
-        for (i, &tile) in TILES.iter().enumerate().skip(1) {
-            let x = hero.left() + (i - 1) as f32 * (width + gap);
-            let r = Rect::from_min_size(Pos2::new(x, row_top), vec2(width, height));
-            if self.focusable(ui, r, ("big-home", i), quiet) {
-                chosen = Some(i);
-            }
-            let t = ui.ctx().animate_bool_with_time(
-                Id::new(("big-focus", i)),
-                self.big.focus == i,
-                0.14,
-            );
-            let (title, value, color) = self.tile_text(tile);
-            paint_tile(&painter, r, s, t, title, &value, color);
-        }
-        hints(
-            &painter,
-            rect,
-            s,
-            self.big.pad.connected(),
-            &[("A", "Enter", "Elegir"), ("←→", "Flechas", "Moverse")],
-        );
-        if let Some(i) = chosen {
-            self.big.focus = i;
-            self.activate(TILES[i], ui.ctx());
-        }
     }
 
     /// While the game starts: "Iniciando juego…", then "Entrando…" once its
@@ -704,31 +745,35 @@ impl Launcher {
             }
         }
     }
+}
 
-    /// The line under the game: what is wrong, or that it is ready.
-    fn readiness(&self) -> (String, Color32) {
-        if let Some((text, true)) = &self.status {
-            return (text.clone(), ERROR);
-        }
-        if self.game.is_some() {
-            return (tr("El juego está en marcha.").to_owned(), OK);
-        }
-        if self.preparing_any() {
-            return (tr("Preparando el juego: unos minutos.").to_owned(), ACCENT);
-        }
-        match &self.title {
-            None => (
-                tr("Elige el exe del juego de Xbox con JUGAR.").to_owned(),
-                WARNING,
-            ),
-            Some(Err(why)) => (why.clone(), ERROR),
-            Some(Ok(_)) if !self.prepared => (
-                tr("Sin preparar: la primera partida dará tirones.").to_owned(),
-                WARNING,
-            ),
-            Some(Ok(_)) => (tr("Listo para jugar.").to_owned(), OK),
-        }
+/// `HYPER30X_BIG_LOOK=1`: Big Picture takes no input at all, neither keys,
+/// mouse nor controller (a window opened for checking how it looks, which
+/// someone typing elsewhere could otherwise start a game from).
+fn look_only() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("HYPER30X_BIG_LOOK").is_some_and(|v| v == "1"))
+}
+
+/// `HYPER30X_BIG_PAGE=juegos|buscar|perfil|logros|capturas|ajustes|controles|guia`:
+/// Big Picture opens on that page (for checking it), else on the home.
+fn first_page() -> Screen {
+    match std::env::var("HYPER30X_BIG_PAGE").as_deref() {
+        Ok("juegos") => Screen::Games,
+        Ok("buscar") => Screen::Search,
+        Ok("perfil") => Screen::Player,
+        Ok("logros") => Screen::Achievements,
+        Ok("capturas") => Screen::Captures,
+        Ok("ajustes") => Screen::Settings,
+        Ok("controles") => Screen::Controls,
+        _ => Screen::Home,
     }
+}
+
+/// The player's colour (`consola.toml`'s `[perfil].color`).
+fn accent_of(consola: &crate::consola::Console) -> Color32 {
+    let [r, g, b] = consola.player.color.rgb();
+    Color32::from_rgb(r, g, b)
 }
 
 /// How much bigger than at 1920x1080 everything is drawn.
@@ -790,41 +835,6 @@ fn top_bar(painter: &egui::Painter, rect: Rect, s: f32, connected: bool) {
         Pos2::new(pad.left() - 12.0 * s, y),
         4.0 * s,
         if connected { OK } else { SUBTLE },
-    );
-}
-
-/// A tile of the row: its name at the top, its value at the bottom, lifted
-/// and outlined as it takes the focus (`t` from 0 to 1).
-fn paint_tile(
-    painter: &egui::Painter,
-    rect: Rect,
-    s: f32,
-    t: f32,
-    title: &str,
-    value: &str,
-    value_color: Color32,
-) {
-    let r = rect.expand(4.0 * s * t);
-    painter.rect(
-        r,
-        CornerRadius::same(radius(8.0, s)),
-        mix(TILE, TILE_FOCUS, t),
-        Stroke::new(1.0 + (2.0 * s - 1.0) * t, mix(BORDER, TEXT, t)),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        r.left_top() + vec2(20.0 * s, 22.0 * s),
-        Align2::LEFT_TOP,
-        title,
-        theme::semibold(19.0 * s),
-        TEXT,
-    );
-    painter.text(
-        r.left_bottom() + vec2(20.0 * s, -22.0 * s),
-        Align2::LEFT_BOTTOM,
-        value,
-        theme::regular(15.5 * s),
-        value_color,
     );
 }
 
