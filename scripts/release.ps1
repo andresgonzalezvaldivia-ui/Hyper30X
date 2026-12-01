@@ -2,8 +2,11 @@
 # puts what a player needs in dist\Hyper30X-<version>\ and zips it into
 # dist\Hyper30X-<version>.zip: Hyper30X.exe, its copy Hyper30X Setup.exe
 # (the same program: by that name it opens the setup), LEEME.txt, README.md,
-# LICENSE, hyper30x.example.toml and docs\. dist\ is not committed.
-param([switch] $NoBuild)
+# LICENSE, hyper30x.example.toml, docs\ and, under motores\, the engines of
+# other authors the Motor page offers (built from their source beside the
+# repository, in -Engines: src\<id> and target\<id>\release\victory.exe),
+# each with its licence and where its source is. dist\ is not committed.
+param([switch] $NoBuild, [string] $Engines = 'D:\Hyper30X-motores')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $version = (Select-String -Path "$root\Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
@@ -22,6 +25,37 @@ Copy-Item $exe "$out\Hyper30X.exe"
 Copy-Item $exe "$out\Hyper30X Setup.exe"
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
+# The engines of other authors: GPL-3.0 like Hyper30X; their source is where
+# FUENTE.txt says (Belobug's, whose repository is gone, in this repository's
+# motor/belobug branch).
+$bundled = @(
+    @{ Id = 'belobug'; Source = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug'; Build = '--features diagnostics' },
+    @{ Id = 'victory-amd'; Source = 'https://github.com/eikkapine/victory-amd'; Build = '' },
+    @{ Id = 'victory-nvidia'; Source = 'https://github.com/trustno1-coder/VIctory-NVIDIA'; Build = '' }
+)
+foreach ($e in $bundled) {
+    $built = "$Engines\target\$($e.Id)\release\victory.exe"
+    $src = "$Engines\src\$($e.Id)"
+    if (-not (Test-Path $built) -or -not (Test-Path "$src\LICENSE")) {
+        Write-Warning "engine $($e.Id) not built (no $built): left out"
+        continue
+    }
+    $dir = "$out\motores\$($e.Id)"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Copy-Item $built "$dir\victory.exe"
+    Copy-Item "$src\LICENSE" "$dir\LICENSE"
+    $commit = (git -C $src rev-parse HEAD).Trim()
+    # Through cmd: a tagless commit's complaint on stderr would stop this
+    # script in Windows PowerShell.
+    $tag = cmd /c "git -C `"$src`" describe --tags --exact-match 2>nul"
+    Set-Content -Path "$dir\FUENTE.txt" -Encoding UTF8 -Value @"
+Motor $($e.Id) para Hyper30X: victory.exe compilado sin cambios de su código
+fuente, con cargo build --release --locked -p victory$(if ($e.Build) { " $($e.Build)" }).
+Código fuente: $($e.Source)
+Versión: $(if ($tag) { "$tag, " })commit $commit
+Licencia: GPL-3.0 (LICENSE, al lado).
+"@
+}
 $readme = @"
 Hyper30X ${version}: títulos de Xbox Series en Windows, optimizado para AMD
 

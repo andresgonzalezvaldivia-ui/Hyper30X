@@ -10,6 +10,21 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "1.1.0",
+        date: "2026-11-30",
+        title: "Motores, Config con idioma, contador de FPS y mando opcional",
+        notes: &[
+            "Motor, nueva: elige el emulador que corre el juego. Hyper AMD (el de siempre), Hyper NVIDIA (sin los parches que en NVIDIA leen la memoria a través del bus), Belobug (la base tal cual, su última versión, con su modo de poca memoria por debajo de 64 GB), victory-amd de eikkapine (ajustes según la VRAM y la RAM, desde 8 GB y 16 GB) y VIctory-NVIDIA de trustno1-coder (DLSS en GeForce; en una Radeon se cerró al empezar la partida). Cada uno guarda su caché y sus partidas en su carpeta.",
+            "Probado en un Ryzen 9 5950X con una RX 6950 XT y 32 GB: Belobug llega a la partida a 14 FPS (sin su modo de poca memoria la GPU se cae al empezar, 0x887A0005), victory-amd arranca y traduce sus shaders, Hyper como siempre.",
+            "Config, nueva: el idioma (español o inglés), abrir en Big Picture, el contador de FPS y el mando de Xbox.",
+            "Hyper30X se abre en la ventana de escritorio, no en Big Picture (se puede volver a pedir en Config).",
+            "Contador de FPS al empezar: FPS, ms por frame, GPU, VRAM, CPU y RAM arriba a la izquierda; F3 lo oculta y lo muestra.",
+            "El mando de Xbox es opcional: apagado en Config, el juego solo atiende al teclado y al ratón.",
+            "En tarjetas de 12 GB o menos (RX 7600, RX 6600...), los buffers del juego van a la VRAM como en Belobug, desde 16 MB: desde la 0.8.0 se ponían desde 64 KB en todas, lo medido en una de 16 GB.",
+            "Estado del PC ya no avisa de la resolución en una pantalla de menos de 1920x1080 si ya está en Automática.",
+        ],
+    },
+    Release {
         version: "1.0.0",
         date: "2026-11-30",
         title: "Ultra V2: las teclas como el mando de Xbox, y más estable",

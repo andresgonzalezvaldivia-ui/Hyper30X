@@ -11,6 +11,7 @@ mod amd;
 mod census;
 mod crash;
 mod display;
+mod engines;
 mod gui;
 mod inspect;
 mod logo;
@@ -264,10 +265,13 @@ fn main() -> Result<()> {
     }
     display::dpi_aware();
     let config = hyper30x_core::Config::load().unwrap_or_default();
+    // The Hyper NVIDIA engine: the profile without the patches that read
+    // the title's memory over the bus (`profile::NOT_ON_NVIDIA`).
+    let nvidia = config.engine.as_deref() == Some("hyper-nvidia");
     // SAFETY: first thing in `main`, before any other thread exists.
     let (applied, chosen) = unsafe {
         (
-            profile::apply(config.profile.as_deref()),
+            profile::apply(config.profile.as_deref(), nvidia),
             display::apply(&config, display::asks_series_s(&args)),
         )
     };

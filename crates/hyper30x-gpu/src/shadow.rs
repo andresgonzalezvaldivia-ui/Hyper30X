@@ -207,33 +207,48 @@ fn resolve_card_limits(
     (min_bytes, max_bytes)
 }
 
+/// The least size of a title buffer whose copy goes to the card's memory,
+/// in bytes, from [`resolve_card_limits`]'s (`resolved`), the local VRAM
+/// budget and what is asked for.
+///
+/// `HYPER30X_CARD_BUFFERS_MIN_KB` (`min_kb`, after fxceless c36971b2) says
+/// it in KiB, so that it can go under 1 MiB: 64 is every title buffer.
+/// Copies under 1 MiB are nearly all there are and few bytes; in the PC's
+/// memory every load, store and atomic a shader does on them crosses the
+/// bus. Unasked, and with no `HYPER30X_CARD_BUFFERS_MIN_MB` either
+/// (`min_mb_asked`), it is 64 on a budget of more than 12 GiB: on an RX
+/// 6950 XT with a Ryzen 9 5950X, Series X at 1080p, ultra, the CPU's
+/// preparing went from 65 to 50 ms a frame, 10.8 fps to 12.7 on average,
+/// frames over 250 ms from 7 % to 2 % (Hyper30X 0.8.0, which asked for it on
+/// every card). A budget of 12 GiB or less (8-12 GB cards), or one not known,
+/// keeps the base's size: it was not measured there, and such a card has
+/// less room for the copies.
+fn least_on_card(budget: Option<u64>, min_kb: Option<u64>, min_mb_asked: bool, resolved: u64) -> u64 {
+    const TWELVE_GIB: u64 = 12 << 30;
+    match min_kb.filter(|&kib| kib > 0) {
+        Some(kib) => kib << 10,
+        None if !min_mb_asked && budget.is_some_and(|b| b > TWELVE_GIB) => 64 << 10,
+        None => resolved,
+    }
+}
+
 /// The smallest title buffer whose copy goes to the card's memory, and the
 /// most bytes of such copies (their "before" twins not counted: a copy
 /// shaders write takes its size twice), both in bytes:
-/// `HYPER30X_CARD_BUFFERS_MIN_MB` and `HYPER30X_CARD_BUFFERS_MB`.
-/// Defaults scale with the adapter's local VRAM budget (16 MiB / 512 MiB on
-/// `<= 12 GiB` budgets, 4 MiB / 2048 MiB on 16 GB cards, 1 MiB / up to 8192 MiB
-/// on `>= 20 GiB` budgets), and explicit env vars always override.
+/// `HYPER30X_CARD_BUFFERS_MIN_MB` (or `_MIN_KB`, see [`least_on_card`]) and
+/// `HYPER30X_CARD_BUFFERS_MB`. Defaults scale with the adapter's local VRAM
+/// budget (16 MiB / 512 MiB on `<= 12 GiB` budgets, 64 KiB / 2048 MiB on 16
+/// GB cards, 64 KiB / up to 8192 MiB on `>= 20 GiB` budgets), and explicit
+/// env vars always override.
 fn card_limits() -> (u64, u64) {
     static LIMITS: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
     *LIMITS.get_or_init(|| {
         let env_mb = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok());
         let vram_budget = crate::host::host().and_then(|h| h.video_memory()).map(|[budget, ..]| budget);
-        let (mut min_bytes, max_bytes) = resolve_card_limits(
-            vram_budget,
-            env_mb("HYPER30X_CARD_BUFFERS_MIN_MB"),
-            env_mb("HYPER30X_CARD_BUFFERS_MB"),
-        );
-        // `HYPER30X_CARD_BUFFERS_MIN_KB` (after fxceless c36971b2) says the
-        // least size in KiB, so that it can go under 1 MiB: 64 is every title
-        // buffer. Copies under 1 MiB are nearly all there are and few bytes;
-        // in the PC's memory every load, store and atomic a shader does on
-        // them crosses the bus.
-        if let Some(kib) = std::env::var("HYPER30X_CARD_BUFFERS_MIN_KB").ok().and_then(|v| v.trim().parse::<u64>().ok())
-            && kib > 0
-        {
-            min_bytes = kib << 10;
-        }
+        let min_mb = env_mb("HYPER30X_CARD_BUFFERS_MIN_MB");
+        let (min_bytes, max_bytes) = resolve_card_limits(vram_budget, min_mb, env_mb("HYPER30X_CARD_BUFFERS_MB"));
+        let min_kb = std::env::var("HYPER30X_CARD_BUFFERS_MIN_KB").ok().and_then(|v| v.trim().parse::<u64>().ok());
+        let mut min_bytes = least_on_card(vram_budget, min_kb, min_mb.is_some(), min_bytes);
         if card_all() {
             min_bytes = 0;
         }
@@ -5771,8 +5786,8 @@ pub(crate) fn exact_line(frames: f64) {
 #[cfg(test)]
 mod window_tests {
     use super::{
-        WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
-        tail_of, window_of, window_victims,
+        WINDOW, cover, default_card_limits_mb, grid, holder, least_on_card, longest_tail,
+        resolve_card_limits, tail_of, window_of, window_victims,
     };
 
     #[test]
@@ -5823,6 +5838,27 @@ mod window_tests {
         assert_eq!(resolve_card_limits(Some(12 * GIB), Some(0), Some(1024)), (MIB, 1024 * MIB));
         assert_eq!(resolve_card_limits(None, Some(u64::MAX), Some(u64::MAX)), (u64::MAX, u64::MAX));
         assert_eq!(resolve_card_limits(None, None, None), (16 * MIB, 512 * MIB));
+    }
+
+    #[test]
+    fn every_buffer_of_64_kib_goes_to_cards_of_more_than_12_gib() {
+        const GIB: u64 = 1 << 30;
+        const MIB: u64 = 1 << 20;
+        const KIB_64: u64 = 64 << 10;
+        // A 16 GB card (an RX 6950 XT's budget: 15,570 MiB) and a 24 GB one.
+        assert_eq!(least_on_card(Some(15_570 * MIB), None, false, 4 * MIB), KIB_64);
+        assert_eq!(least_on_card(Some(22 * GIB), None, false, MIB), KIB_64);
+        // 8-12 GB cards (an RX 7600's: about 7 GiB) keep the base's 16 MiB,
+        // and so does a card whose budget is not known.
+        assert_eq!(least_on_card(Some(7 * GIB), None, false, 16 * MIB), 16 * MIB);
+        assert_eq!(least_on_card(Some(12 * GIB), None, false, 16 * MIB), 16 * MIB);
+        assert_eq!(least_on_card(None, None, false, 16 * MIB), 16 * MIB);
+        // What is asked for wins: KiB on any card, MiB over the 64 KiB.
+        assert_eq!(least_on_card(Some(7 * GIB), Some(64), false, 16 * MIB), KIB_64);
+        assert_eq!(least_on_card(Some(15 * GIB), Some(4096), false, 4 * MIB), 4 * MIB);
+        assert_eq!(least_on_card(Some(15 * GIB), None, true, 8 * MIB), 8 * MIB);
+        // Zero KiB asks for nothing.
+        assert_eq!(least_on_card(Some(7 * GIB), Some(0), false, 16 * MIB), 16 * MIB);
     }
 
     /// An ask that may take any window takes the longest that holds all of

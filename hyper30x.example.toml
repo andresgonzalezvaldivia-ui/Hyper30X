@@ -50,13 +50,28 @@ resolucion = "auto"
 # before it starts. Off by default: at a PC's frame rates each frame moves a
 # lot and the blur smears everything behind what moves.
 desenfoque_movimiento = false
+# The FPS counter (FPS, ms a frame, GPU, VRAM, CPU and RAM) on the picture
+# from the start; F3 in the game hides and shows it.   env: HYPER30X_PANEL
+contador_fps = true
+
+[mando]
+# An Xbox controller plugged in plays the game (the keyboard and mouse always
+# do). false: only the keyboard and mouse.   env: HYPER30X_MANDO (0 or 1)
+usar = true
 
 [lanzador]
+# The launcher's language: "es" (español) or "en" (English). Unset: the
+# system's.
+idioma = "es"
+# The engine the game runs on: "hyper-amd", "hyper-nvidia", "belobug",
+# "victory-amd" or "victory-nvidia" (the launcher's Motor page). Unset: Hyper
+# for the PC's card.
+motor = "hyper-amd"
 # The launcher opens in Big Picture: full screen, for a controller (A to
-# choose, B to go back), with the game started without its console. false:
-# the desktop window. `Hyper30X.exe --big-picture` or `--escritorio` opens
-# that one whatever this says.
-big_picture = true
+# choose, B to go back), with the game started without its console. false
+# (the default): the desktop window. `Hyper30X.exe --big-picture` or
+# `--escritorio` opens that one whatever this says.
+abrir_en_big_picture = false
 # The game launchers the launcher closes when the game starts (as with their
 # X; Wallpaper Engine is stopped and played again after). The setup
 # (Hyper30X Setup.exe) fills this; only the programs it knows are closed.

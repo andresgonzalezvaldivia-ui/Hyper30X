@@ -12,6 +12,7 @@ use eframe::egui::{
 
 use hyper30x_core::keys::Pad;
 
+use super::i18n::tr;
 use crate::logo;
 
 pub const BG: Color32 = Color32::from_rgb(0x12, 0x13, 0x16);
@@ -145,12 +146,13 @@ pub fn apply(ctx: &egui::Context) {
     });
 }
 
-/// A page's name and, under it, one line on it.
+/// A page's name and, under it, one line on it. (Here and below, a text
+/// given in Spanish is shown in the language chosen: [`tr`].)
 pub fn header(ui: &mut egui::Ui, title: &str, detail: &str) {
-    ui.label(RichText::new(title).font(semibold(24.0)).color(TEXT));
+    ui.label(RichText::new(tr(title)).font(semibold(24.0)).color(TEXT));
     if !detail.is_empty() {
         ui.add_space(2.0);
-        ui.label(RichText::new(detail).font(regular(13.5)).color(MUTED));
+        ui.label(RichText::new(tr(detail)).font(regular(13.5)).color(MUTED));
     }
     ui.add_space(4.0);
 }
@@ -159,7 +161,7 @@ pub fn header(ui: &mut egui::Ui, title: &str, detail: &str) {
 pub fn section(ui: &mut egui::Ui, name: &str, body: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(18.0);
     ui.label(
-        RichText::new(name.to_uppercase())
+        RichText::new(tr(name).to_uppercase())
             .font(semibold(11.5))
             .color(SUBTLE)
             .extra_letter_spacing(0.8),
@@ -205,9 +207,9 @@ pub fn row(
         let room = 320.0_f32.min(ui.available_width() * 0.5);
         ui.vertical(|ui| {
             ui.set_max_width((ui.available_width() - room).max(160.0));
-            ui.label(RichText::new(title).font(regular(14.5)).color(TEXT));
+            ui.label(RichText::new(tr(title)).font(regular(14.5)).color(TEXT));
             if let Some(detail) = detail {
-                ui.label(RichText::new(detail).font(regular(12.5)).color(MUTED));
+                ui.label(RichText::new(tr(detail)).font(regular(12.5)).color(MUTED));
             }
         });
         ui.with_layout(Layout::right_to_left(Align::Center), control);
@@ -227,9 +229,9 @@ pub fn check(ui: &mut egui::Ui, first: bool, good: bool, title: &str, detail: &s
         ui.painter()
             .circle_filled(rect.center(), 4.0, if good { OK } else { WARNING });
         ui.vertical(|ui| {
-            ui.label(RichText::new(title).font(regular(14.5)).color(TEXT));
+            ui.label(RichText::new(tr(title)).font(regular(14.5)).color(TEXT));
             if !detail.is_empty() {
-                ui.label(RichText::new(detail).font(regular(12.5)).color(MUTED));
+                ui.label(RichText::new(tr(detail)).font(regular(12.5)).color(MUTED));
             }
         });
     });
@@ -244,8 +246,8 @@ pub fn tip(ui: &mut egui::Ui, title: &str, detail: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(10.0, 20.0), Sense::hover());
         ui.painter().circle_filled(rect.center(), 4.0, ACCENT);
         ui.vertical(|ui| {
-            ui.label(RichText::new(title).font(regular(14.5)).color(TEXT));
-            ui.label(RichText::new(detail).font(regular(12.5)).color(MUTED));
+            ui.label(RichText::new(tr(title)).font(regular(14.5)).color(TEXT));
+            ui.label(RichText::new(tr(detail)).font(regular(12.5)).color(MUTED));
         });
     });
     ui.add_space(9.0);
@@ -306,7 +308,7 @@ pub fn segmented<T: PartialEq + Copy>(
             let chosen = *value == option;
             let left = if i == 0 { 4 } else { 0 };
             let right = if i == n - 1 { 4 } else { 0 };
-            let text = RichText::new(label)
+            let text = RichText::new(tr(label))
                 .font(if chosen {
                     semibold(13.5)
                 } else {
@@ -335,7 +337,7 @@ pub fn segmented<T: PartialEq + Copy>(
 /// The button of the page's main action.
 pub fn primary(text: &str, size: Vec2) -> egui::Button<'static> {
     egui::Button::new(
-        RichText::new(text)
+        RichText::new(tr(text))
             .font(semibold(15.0))
             .color(Color32::WHITE),
     )
@@ -347,7 +349,7 @@ pub fn primary(text: &str, size: Vec2) -> egui::Button<'static> {
 
 /// Any other button.
 pub fn secondary(text: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text).font(regular(14.0)).color(TEXT))
+    egui::Button::new(RichText::new(tr(text)).font(regular(14.0)).color(TEXT))
         .fill(RAISED)
         .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(5)
@@ -359,7 +361,7 @@ pub fn status(ui: &mut egui::Ui, color: Color32, text: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
         ui.painter().circle_filled(rect.center(), 3.5, color);
-        ui.label(RichText::new(text).font(regular(13.0)).color(MUTED));
+        ui.label(RichText::new(tr(text)).font(regular(13.0)).color(MUTED));
     });
 }
 
@@ -386,7 +388,7 @@ pub fn nav_item(ui: &mut egui::Ui, selected: bool, text: &str) -> egui::Response
     painter.text(
         Pos2::new(rect.left() + 16.0, rect.center().y),
         Align2::LEFT_CENTER,
-        text,
+        tr(text),
         if selected {
             semibold(14.5)
         } else {

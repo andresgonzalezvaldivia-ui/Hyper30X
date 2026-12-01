@@ -1,21 +1,25 @@
 //! The launcher, what a double click on `Hyper30X.exe` opens, in one of two
 //! faces:
 //!
+//! - The desktop window, the default: Jugar (the title, its performance
+//!   profile and options, the screen, the preparation, the PC's state and
+//!   JUGAR in the bar below), Motor (the engine the game runs on:
+//!   `crate::engines`), Teclas (every action's key, GTA V's PC keys by
+//!   default, and the mouse), Config (the language, how the launcher opens,
+//!   the FPS counter, the controller, and where the settings, the cache and
+//!   the saves are) and Versiones (`crate::releases`). The game starts in a
+//!   console of its own titled Hyper30X with the run's whole log.
 //! - Big Picture ([`big_picture`]): over the whole screen, for a
-//!   controller; the game starts without its console. The default.
-//! - The desktop window: Jugar (the title, its performance profile and
-//!   options, the screen, the preparation, the PC's state and JUGAR in the
-//!   bar below), Teclas (every action's key, GTA V's PC keys by default, and
-//!   the mouse), Versiones (`crate::releases`) and Ajustes (how the launcher
-//!   opens, and where the settings, the cache and the saves are). The game
-//!   starts in a console of its own titled Hyper30X with the run's whole log.
+//!   controller; the game starts without its console.
 //!
-//! Settings go to the config file that was read (`hyper30x.toml`), or to
-//! `%LOCALAPPDATA%\Hyper30X\hyper30x.toml`; the game reads them when it
-//! starts.
+//! Every text is written in Spanish and shown in the language chosen
+//! ([`i18n`]). Settings go to the config file that was read
+//! (`hyper30x.toml`), or to `%LOCALAPPDATA%\Hyper30X\hyper30x.toml`; the game
+//! reads them when it starts.
 
 mod big_picture;
 mod gamepad;
+pub mod i18n;
 mod setup;
 mod theme;
 
@@ -47,13 +51,14 @@ const RESOLUTIONS: [&str; 6] = [
 ];
 
 /// Opens the launcher and returns when its window is closed: in Big Picture
-/// if `big_picture` says so, else as the settings say (yes unless set).
+/// if `big_picture` says so, else as the settings say (the desktop window
+/// unless set).
 pub fn run(big_picture: Option<bool>) -> anyhow::Result<()> {
     let big = big_picture.unwrap_or_else(|| {
         Config::load()
             .ok()
             .and_then(|c| c.big_picture)
-            .unwrap_or(true)
+            .unwrap_or(false)
     });
     let icon = egui::IconData {
         rgba: crate::logo::rgba(64),
@@ -97,6 +102,7 @@ struct Recommended {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Play,
+    Engine,
     Keys,
     Releases,
     Settings,
@@ -138,6 +144,16 @@ struct Launcher {
     ray_tracing: bool,
     /// The title's motion blur, written into its own settings at the start.
     motion_blur: bool,
+    /// The launcher's language (`[lanzador].idioma`).
+    language: i18n::Lang,
+    /// The engine the game runs on (`[lanzador].motor`).
+    engine: &'static crate::engines::Engine,
+    /// The engine of the game started last (its crash report and log).
+    game_engine: &'static crate::engines::Engine,
+    /// The FPS counter on the picture from the start (`[pantalla].contador_fps`).
+    fps_counter: bool,
+    /// A plugged-in Xbox controller plays (`[mando].usar`).
+    controller: bool,
     gpu: Option<hyper30x_gpu::adapter::Gpu>,
     /// The PC's memory and the system drive's free space, looked at once.
     memory: Option<u64>,
@@ -266,18 +282,25 @@ impl Launcher {
         };
         let (bindings, key_warnings) = Bindings::from_table(&config.keys);
         warnings.extend(key_warnings);
-        // `HYPER30X_LAUNCHER_PAGE=teclas|versiones|ajustes`: opens on that page
-        // (for checking the window).
+        // The language first, so that the first frame is in it.
+        let language = i18n::Lang::or_system(config.language.as_deref());
+        i18n::set(language);
+        let gpu = hyper30x_gpu::adapter::preferred_gpu();
+        let engine =
+            crate::engines::chosen(config.engine.as_deref(), gpu.as_ref().map(|g| g.vendor));
+        // `HYPER30X_LAUNCHER_PAGE=motor|teclas|versiones|config`: opens on that
+        // page (for checking the window).
         let page = match std::env::var("HYPER30X_LAUNCHER_PAGE").as_deref() {
+            Ok("motor") => Page::Engine,
             Ok("teclas") => Page::Keys,
             Ok("versiones") => Page::Releases,
-            Ok("ajustes") => Page::Settings,
+            Ok("config" | "ajustes") => Page::Settings,
             _ => Page::Play,
         };
         let mut launcher = Launcher {
             mode: if big { Mode::BigPicture } else { Mode::Desktop },
             big: big_picture::State::new(),
-            start_big: config.big_picture.unwrap_or(true),
+            start_big: config.big_picture.unwrap_or(false),
             page,
             exe: crate::last_exe(),
             title: None,
@@ -297,7 +320,12 @@ impl Launcher {
             series_s: config.series_s.unwrap_or(false),
             ray_tracing: config.ray_tracing.unwrap_or(false),
             motion_blur: config.motion_blur.unwrap_or(false),
-            gpu: hyper30x_gpu::adapter::preferred_gpu(),
+            language,
+            engine,
+            game_engine: engine,
+            fps_counter: config.fps_counter.unwrap_or(true),
+            controller: config.controller.unwrap_or(true),
+            gpu,
             memory: crate::system::memory(),
             memory_speed: crate::system::memory_speed(),
             system_free: crate::system::free_space(&crate::system::system_drive()),
@@ -323,8 +351,12 @@ impl Launcher {
                 unlocked_fps: false,
                 series_s: false,
                 ray_tracing: false,
-                big_picture: true,
+                big_picture: false,
                 motion_blur: false,
+                language: String::new(),
+                engine: String::new(),
+                fps_counter: true,
+                controller: true,
             },
             warnings,
             close_list: config.close_while_playing.clone(),
@@ -346,6 +378,11 @@ impl Launcher {
                 ctx.request_repaint();
             });
             launcher.afmf_reading = Some(receive);
+        }
+        // `HYPER30X_LAUNCHER_PLAY=1`: the game starts at once, as Jugar
+        // starts it, on the engine the settings name (for checking a start).
+        if std::env::var_os("HYPER30X_LAUNCHER_PLAY").is_some_and(|v| v == "1") {
+            launcher.start_game(false);
         }
         launcher
     }
@@ -380,10 +417,16 @@ impl Launcher {
         self.stopped.extend(closed.stopped);
         let mut parts = Vec::new();
         if !closed.closed.is_empty() {
-            parts.push(format!("Cerrado para jugar: {}.", closed.closed.join(", ")));
+            parts.push(i18n::trf(
+                "Cerrado para jugar: {list}.",
+                &[("list", &closed.closed.join(", "))],
+            ));
         }
         if !closed.left.is_empty() {
-            parts.push(format!("Siguen abiertos: {}.", closed.left.join(", ")));
+            parts.push(i18n::trf(
+                "Siguen abiertos: {list}.",
+                &[("list", &closed.left.join(", "))],
+            ));
         }
         if !parts.is_empty() && !self.status.as_ref().is_some_and(|(_, failed)| *failed) {
             self.tell(parts.join(" "), false);
@@ -416,7 +459,7 @@ impl Launcher {
         });
         match started {
             Ok(_) => self.tell("Abriendo el setup.", false),
-            Err(e) => self.tell(format!("No pude abrir el setup: {e}"), true),
+            Err(e) => self.tell(i18n::trf("No pude abrir el setup: {e}", &[("e", &e)]), true),
         }
     }
 
@@ -441,6 +484,10 @@ impl Launcher {
             ray_tracing: self.ray_tracing,
             big_picture: self.start_big,
             motion_blur: self.motion_blur,
+            language: self.language.code().to_owned(),
+            engine: self.engine.id.to_owned(),
+            fps_counter: self.fps_counter,
+            controller: self.controller,
         }
     }
 
@@ -448,8 +495,11 @@ impl Launcher {
         self.current() != self.saved
     }
 
+    /// Shows `text` in the bar below, in the language chosen (a text made
+    /// with places is translated where it is made: [`i18n::trf`]).
     fn tell(&mut self, text: impl Into<String>, failed: bool) {
-        self.status = Some((text.into(), failed));
+        let text = text.into();
+        self.status = Some((i18n::tr(&text).to_owned(), failed));
     }
 
     fn save(&mut self) -> bool {
@@ -464,11 +514,20 @@ impl Launcher {
         match hyper30x_core::save_settings(&path, &settings) {
             Ok(()) => {
                 self.saved = settings;
-                self.tell(format!("Ajustes guardados en {}", path.display()), false);
+                self.tell(
+                    i18n::trf("Ajustes guardados en {path}", &[("path", &path.display())]),
+                    false,
+                );
                 true
             }
             Err(e) => {
-                self.tell(format!("No pude guardar los ajustes: {e:#}"), true);
+                self.tell(
+                    i18n::trf(
+                        "No pude guardar los ajustes: {e}",
+                        &[("e", &format!("{e:#}"))],
+                    ),
+                    true,
+                );
                 false
             }
         }
@@ -477,12 +536,21 @@ impl Launcher {
     fn pick(&mut self) {
         match crate::pick_exe() {
             Ok(Some(exe)) => {
-                self.tell(format!("Elegido: {}", exe.display()), false);
+                self.tell(
+                    i18n::trf("Elegido: {exe}", &[("exe", &exe.display())]),
+                    false,
+                );
                 self.title = Some(crate::title::check(&exe));
                 self.exe = Some(exe);
             }
             Ok(None) => {}
-            Err(e) => self.tell(format!("No pude abrir el selector: {e:#}"), true),
+            Err(e) => self.tell(
+                i18n::trf(
+                    "No pude abrir el selector: {e}",
+                    &[("e", &format!("{e:#}"))],
+                ),
+                true,
+            ),
         }
     }
 
@@ -547,7 +615,7 @@ impl Launcher {
         match self.effective_output() {
             (Some((w, h)), true) => format!("{w}x{h} (Series S)"),
             (Some((w, h)), false) => format!("{w}x{h}"),
-            (None, _) => "la del juego".to_owned(),
+            (None, _) => i18n::tr("la del juego").to_owned(),
         }
     }
 
@@ -569,22 +637,24 @@ impl Launcher {
 
     /// The settings the game will start with, in one line.
     fn summary(&self) -> String {
-        let mut parts = vec![format!(
-            "Perfil {}",
-            profile_label(self.profile).to_lowercase()
-        )];
+        // The engine first; the profile and the low-memory mode are Hyper's.
+        let mut parts = vec![self.engine.name.to_owned()];
+        if self.engine.builtin {
+            let name = i18n::tr(profile_label(self.profile)).to_lowercase();
+            parts.push(i18n::trf("Perfil {name}", &[("name", &name)]));
+        }
         parts.push(self.effective_resolution());
         if self.series_s {
             parts.push("Series S".to_owned());
         }
         if self.unlocked_fps {
-            parts.push("más de 30 FPS".to_owned());
+            parts.push(i18n::tr("más de 30 FPS").to_owned());
         }
         if self.ray_tracing {
-            parts.push("trazado de rayos".to_owned());
+            parts.push(i18n::tr("trazado de rayos").to_owned());
         }
-        if saves_memory(self.memory) {
-            parts.push("modo de poca memoria".to_owned());
+        if self.engine.builtin && saves_memory(self.memory) {
+            parts.push(i18n::tr("modo de poca memoria").to_owned());
         }
         parts.join(" · ")
     }
@@ -647,9 +717,16 @@ impl Launcher {
         if self.game.is_some() || (self.unsaved() && !self.save()) {
             return false;
         }
+        if !self.engine.builtin {
+            return self.start_engine(&exe, hidden);
+        }
+        self.game_engine = self.engine;
         if let Err(e) = self.write_motion_blur() {
             self.tell(
-                format!("No pude poner el desenfoque de movimiento en los ajustes del juego: {e}"),
+                i18n::trf(
+                    "No pude poner el desenfoque de movimiento en los ajustes del juego: {e}",
+                    &[("e", &e)],
+                ),
                 true,
             );
         }
@@ -685,7 +762,92 @@ impl Launcher {
                 true
             }
             Err(e) => {
-                self.tell(format!("No pude arrancar el juego: {e}"), true);
+                self.tell(
+                    i18n::trf("No pude arrancar el juego: {e}", &[("e", &e)]),
+                    true,
+                );
+                false
+            }
+        }
+    }
+
+    /// Starts the game on an engine of another author (`crate::engines`):
+    /// its own program with its own settings, none of Hyper30X's; in a
+    /// console of its own, or (`hidden`) without one, its output in
+    /// `ultima-partida.log` in its folder of saves.
+    fn start_engine(&mut self, exe: &Path, hidden: bool) -> bool {
+        let engine = self.engine;
+        let (output, _) = self.effective_output();
+        let wanted = crate::engines::Wanted {
+            exe,
+            series_s: self.series_s,
+            output,
+            unlocked_fps: self.unlocked_fps,
+            ray_tracing: self.ray_tracing,
+            fullscreen: self.fullscreen,
+            fps_counter: self.fps_counter,
+            low_memory: saves_memory(self.memory),
+            vram_gb: self.gpu.as_ref().map_or(0, |g| (g.memory_mb + 512) / 1024),
+            ram_gb: self
+                .memory
+                .map_or(0, |bytes| crate::system::gb(bytes).round() as u64),
+            threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
+            gpu_name: self.gpu.as_ref().map_or("", |g| g.name.as_str()),
+            vendor: self.gpu.as_ref().map(|g| g.vendor),
+            cache_dir: &self.cache_dir,
+            data_dir: &self.data_dir,
+        };
+        let Some(start) = crate::engines::start(engine, &wanted) else {
+            self.tell(
+                i18n::trf(
+                    "No pude arrancar el motor {name}: {e}",
+                    &[
+                        ("name", &engine.name),
+                        ("e", &i18n::tr("No incluido en esta copia")),
+                    ],
+                ),
+                true,
+            );
+            return false;
+        };
+        let mut command = Command::new(&start.program);
+        command.args(&start.args).current_dir(&start.dir);
+        // Only the engine's own switches: none of Hyper30X's, none left over.
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            if text.starts_with("HYPER30X_")
+                || text.starts_with("VICTORY_")
+                || text.starts_with("MIMALLOC_")
+            {
+                command.env_remove(&name);
+            }
+        }
+        command.envs(start.env.iter().map(|(name, value)| (name, value)));
+        let log = self
+            .data_dir
+            .join("motores")
+            .join(engine.id)
+            .join("ultima-partida.log");
+        match spawn_apart(command, hidden.then_some(log.as_path())) {
+            Ok(child) => {
+                self.game = Some(child);
+                self.game_engine = engine;
+                self.crash = None;
+                self.tell(
+                    i18n::trf("Iniciando el juego con {name}.", &[("name", &engine.name)]),
+                    false,
+                );
+                self.close_programs();
+                true
+            }
+            Err(e) => {
+                self.tell(
+                    i18n::trf(
+                        "No pude arrancar el motor {name}: {e}",
+                        &[("name", &engine.name), ("e", &e)],
+                    ),
+                    true,
+                );
                 false
             }
         }
@@ -710,8 +872,13 @@ impl Launcher {
             bytes.map_or("?".to_owned(), |b| format!("{} GB", crate::system::gb(b)))
         };
         let short = below_minimum(self.memory, self.gpu.as_ref().map(|g| g.memory_mb));
+        let engine = self.game_engine;
         let context = [
             ("Juego", title),
+            (
+                "Motor",
+                format!("{} {} ({})", engine.name, engine.version, engine.author),
+            ),
             ("GPU", gpu),
             ("RAM", gb(self.memory)),
             (
@@ -734,8 +901,28 @@ impl Launcher {
             ("Preparado", yes(self.prepared)),
             ("Big Picture", yes(self.mode == Mode::BigPicture)),
         ];
-        let last = crate::crash::last_entry(&self.title_dir().join("crashes.log"), 4000);
+        let last = crate::crash::last_entry(&self.crashes_log(), 4000);
         crate::crash::report(code, &context, last.as_deref())
+    }
+
+    /// The `crashes.log` of the engine the game ran on last: Hyper's beside
+    /// the saves, another's in its own folder of saves.
+    fn crashes_log(&self) -> PathBuf {
+        let engine = self.game_engine;
+        if engine.builtin {
+            return self.title_dir().join("crashes.log");
+        }
+        let title = match &self.title {
+            Some(Ok(t)) => format!("{:08X}", t.title_id),
+            _ => String::new(),
+        };
+        let own = self.data_dir.join("motores").join(engine.id);
+        // VIctory-NVIDIA keeps its saves in `data` under its folder.
+        [own.join(&title), own.join("data").join(&title)]
+            .into_iter()
+            .map(|dir| dir.join("crashes.log"))
+            .find(|log| log.is_file())
+            .unwrap_or_else(|| own.join(&title).join("crashes.log"))
     }
 
     /// Translates every shader and makes the pipelines runs used: in a
@@ -763,7 +950,10 @@ impl Launcher {
                     false,
                 );
             }
-            Err(e) => self.tell(format!("No pude preparar el juego: {e}"), true),
+            Err(e) => self.tell(
+                i18n::trf("No pude preparar el juego: {e}", &[("e", &e)]),
+                true,
+            ),
         }
     }
 
@@ -806,7 +996,10 @@ impl Launcher {
                 );
             } else {
                 self.tell(
-                    format!("La preparación terminó con un error ({status})."),
+                    i18n::trf(
+                        "La preparación terminó con un error ({status}).",
+                        &[("status", &status)],
+                    ),
                     true,
                 );
             }
@@ -847,7 +1040,10 @@ impl Launcher {
             }
             Err(e) => {
                 self.game = None;
-                self.tell(format!("Perdí la pista del juego: {e}"), true);
+                self.tell(
+                    i18n::trf("Perdí la pista del juego: {e}", &[("e", &e)]),
+                    true,
+                );
             }
         }
     }
@@ -949,6 +1145,7 @@ impl Launcher {
                         ui.set_max_width(width);
                         match self.page {
                             Page::Play => self.play(ui),
+                            Page::Engine => self.engines_page(ui),
                             Page::Keys => self.keys(ui),
                             Page::Releases => self.releases(ui),
                             Page::Settings => self.settings(ui),
@@ -982,18 +1179,22 @@ impl Launcher {
                         .color(TEXT),
                 );
                 ui.label(
-                    RichText::new(format!("Versión {}", env!("CARGO_PKG_VERSION")))
-                        .font(theme::regular(12.0))
-                        .color(SUBTLE),
+                    RichText::new(i18n::trf(
+                        "Versión {v}",
+                        &[("v", &env!("CARGO_PKG_VERSION"))],
+                    ))
+                    .font(theme::regular(12.0))
+                    .color(SUBTLE),
                 );
             });
         });
         ui.add_space(24.0);
         for (page, name) in [
             (Page::Play, "Jugar"),
+            (Page::Engine, "Motor"),
             (Page::Keys, "Teclas"),
+            (Page::Settings, "Config"),
             (Page::Releases, "Versiones"),
-            (Page::Settings, "Ajustes"),
         ] {
             if theme::nav_item(ui, self.page == page, name).clicked() {
                 self.page = page;
@@ -1004,7 +1205,7 @@ impl Launcher {
             let wide = vec2(ui.available_width(), 34.0);
             if ui
                 .add(theme::secondary("Big Picture").min_size(wide))
-                .on_hover_text("Pantalla completa, para jugar con mando")
+                .on_hover_text(i18n::tr("Pantalla completa, para jugar con mando"))
                 .clicked()
             {
                 let ctx = ui.ctx().clone();
@@ -1041,7 +1242,7 @@ impl Launcher {
                 |ui| {
                     if recommended {
                         ui.label(
-                            RichText::new("En uso")
+                            RichText::new(i18n::tr("En uso"))
                                 .font(theme::semibold(13.5))
                                 .color(OK),
                         );
@@ -1099,7 +1300,7 @@ impl Launcher {
             );
             let gpu = match &self.gpu {
                 Some(g) => format!("{}  ·  {:.0} GB", g.name, g.memory_mb as f32 / 1024.0),
-                None => "Ninguna con Direct3D 12 nivel 12_0".to_owned(),
+                None => i18n::tr("Ninguna con Direct3D 12 nivel 12_0").to_owned(),
             };
             theme::row(ui, false, "Tarjeta gráfica", None, |ui| {
                 ui.label(RichText::new(gpu).font(theme::regular(13.5)).color(MUTED));
@@ -1123,7 +1324,7 @@ impl Launcher {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 170.0).max(200.0));
                         ui.label(
-                            RichText::new("JUEGO")
+                            RichText::new(i18n::tr("JUEGO"))
                                 .font(theme::semibold(11.5))
                                 .color(SUBTLE)
                                 .extra_letter_spacing(0.8),
@@ -1138,8 +1339,9 @@ impl Launcher {
                             (Some(exe), Some(Ok(title))) => {
                                 ui.label(
                                     RichText::new(format!(
-                                        "Xbox Series  ·  {}  ·  título {:08X}",
+                                        "Xbox Series  ·  {}  ·  {} {:08X}",
                                         file_name(exe),
+                                        i18n::tr("título"),
                                         title.title_id
                                     ))
                                     .font(theme::regular(13.0))
@@ -1165,10 +1367,10 @@ impl Launcher {
                             }
                             (None, _) => {
                                 ui.label(
-                                    RichText::new(
+                                    RichText::new(i18n::tr(
                                         "Elige el exe del juego de Xbox, el que está junto a \
                                          MicrosoftGame.config.",
-                                    )
+                                    ))
                                     .font(theme::regular(13.0))
                                     .color(MUTED),
                                 );
@@ -1201,19 +1403,23 @@ impl Launcher {
         );
         let screen = crate::display::screen();
         let auto = crate::display::output_for(Some("auto"), screen)
-            .map_or("la del juego".to_owned(), |(w, h)| format!("{w}x{h}"));
+            .map_or(i18n::tr("la del juego").to_owned(), |(w, h)| {
+                format!("{w}x{h}")
+            });
         let screen_text = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
         let detail = if self.effective_output().1 {
             "Con el perfil Series S el juego usa 1920x1080: con más no arranca.".to_owned()
         } else if self.oversized() {
-            format!(
-                "Mucho más grande que tu pantalla ({screen_text}): cuesta mucho más cada \
-                 frame y no se ve mejor. La automática va más rápida."
+            i18n::trf(
+                "Mucho más grande que tu pantalla ({screen}): cuesta mucho más cada \
+                 frame y no se ve mejor. La automática va más rápida.",
+                &[("screen", &screen_text)],
             )
         } else {
-            format!(
-                "Tu pantalla: {screen_text}. El juego dibuja a 2/3 de la elegida: menos \
-                 resolución, más FPS."
+            i18n::trf(
+                "Tu pantalla: {screen}. El juego dibuja a 2/3 de la elegida: menos \
+                 resolución, más FPS.",
+                &[("screen", &screen_text)],
             )
         };
         theme::row(ui, false, "Resolución", Some(&detail), |ui| {
@@ -1291,7 +1497,13 @@ impl Launcher {
                     "El modo de poca memoria está apagado (HYPER30X_POCA_MEMORIA=0): al \
                      empezar la partida la GPU puede caerse."
                 };
-                theme::check(ui, true, enough, &format!("Memoria: {gb} GB"), detail);
+                theme::check(
+                    ui,
+                    true,
+                    enough,
+                    &i18n::trf("Memoria: {gb} GB", &[("gb", &gb)]),
+                    detail,
+                );
             }
             None => theme::check(ui, true, false, "Memoria: no pude leerla", ""),
         }
@@ -1302,9 +1514,9 @@ impl Launcher {
                 ui,
                 false,
                 false,
-                &format!(
-                    "Tarjeta de {:.0} GB: menos de lo que usa el juego",
-                    g.memory_mb as f32 / 1024.0
+                &i18n::trf(
+                    "Tarjeta de {gb} GB: menos de lo que usa el juego",
+                    &[("gb", &format!("{:.0}", g.memory_mb as f32 / 1024.0))],
                 ),
                 "El juego usa unos 10 GB de la tarjeta: con menos se puede cerrar al cargar. \
                  Pon el perfil Series S (usa menos) y la resolución en Automática.",
@@ -1316,28 +1528,23 @@ impl Launcher {
                 false,
                 false,
                 "Memoria virtual nueva: falta reiniciar",
-                &format!(
-                    "El setup la dejó en {} GB fijos, pero vale desde que reinicies Windows. Hasta \
+                &i18n::trf(
+                    "El setup la dejó en {gb} GB fijos, pero vale desde que reinicies Windows. Hasta \
                      entonces el juego se puede quedar sin memoria y cerrarse.",
-                    crate::system::gb(bytes)
+                    &[("gb", &crate::system::gb(bytes))],
                 ),
             );
         }
-        // Any bigger than the screen: what is drawn past it is not seen.
         let screen = crate::display::screen();
-        let bigger = match (self.effective_output().0, screen) {
-            (Some((w, h)), Some((sw, sh))) => w > sw || h > sh,
-            _ => false,
-        };
-        if bigger {
+        if past_the_screen(self.effective_output().0, screen) {
             let screen = screen.map_or("?".to_owned(), |(w, h)| format!("{w}x{h}"));
             theme::check(
                 ui,
                 false,
                 false,
-                &format!(
-                    "Resolución {} en una pantalla de {screen}",
-                    self.effective_resolution()
+                &i18n::trf(
+                    "Resolución {res} en una pantalla de {screen}",
+                    &[("res", &self.effective_resolution()), ("screen", &screen)],
                 ),
                 "Dibuja y copia mucho más cada frame y no se ve mejor: ponla en Automática \
                  (Pantalla → Resolución) para más FPS.",
@@ -1354,7 +1561,10 @@ impl Launcher {
                 ui,
                 false,
                 !base,
-                &format!("Memoria {name} a {speed} MHz"),
+                &i18n::trf(
+                    "Memoria {name} a {speed} MHz",
+                    &[("name", &name), ("speed", &speed)],
+                ),
                 if base {
                     "Es la velocidad base de la memoria. Si la tuya es más rápida (lo dice su \
                      nombre o su caja, p. ej. 3600), activa su perfil DOCP, XMP o EXPO en la \
@@ -1379,14 +1589,18 @@ impl Launcher {
                     false,
                     false,
                     "AMD Fluid Motion Frames apagado",
-                    &format!(
-                        "{what} Enciéndelo con el setup o en AMD Software → Juegos → Gráficos."
+                    &i18n::trf(
+                        "{what} Enciéndelo con el setup o en AMD Software → Juegos → Gráficos.",
+                        &[("what", &i18n::tr(what))],
                     ),
                 ),
                 _ => theme::tip(
                     ui,
                     "AMD Fluid Motion Frames",
-                    &format!("En AMD Software → Juegos → Gráficos. {what}"),
+                    &i18n::trf(
+                        "En AMD Software → Juegos → Gráficos. {what}",
+                        &[("what", &i18n::tr(what))],
+                    ),
                 ),
             }
         }
@@ -1406,7 +1620,7 @@ impl Launcher {
                 "{}.{}",
                 names.join(", "),
                 if wallpaper {
-                    " El fondo animado vuelve al terminar."
+                    i18n::tr(" El fondo animado vuelve al terminar.")
                 } else {
                     ""
                 }
@@ -1432,7 +1646,10 @@ impl Launcher {
                 ui,
                 false,
                 enough,
-                &format!("Libre en {drive} {gb} GB"),
+                &i18n::trf(
+                    "Libre en {drive} {gb} GB",
+                    &[("drive", &drive), ("gb", &gb)],
+                ),
                 if enough {
                     ""
                 } else {
@@ -1722,18 +1939,18 @@ impl Launcher {
             ui.vertical(|ui| {
                 ui.set_width(196.0);
                 ui.label(
-                    RichText::new("Stick derecho")
+                    RichText::new(i18n::tr("Stick derecho"))
                         .font(theme::semibold(14.5))
                         .color(TEXT),
                 );
                 ui.label(
-                    RichText::new("La cámara")
+                    RichText::new(i18n::tr("La cámara"))
                         .font(theme::regular(12.5))
                         .color(MUTED),
                 );
             });
             ui.label(
-                RichText::new("El ratón (sensibilidad e inversión, abajo)")
+                RichText::new(i18n::tr("El ratón (sensibilidad e inversión, abajo)"))
                     .font(theme::regular(13.5))
                     .color(TEXT),
             );
@@ -1753,7 +1970,7 @@ impl Launcher {
             .as_ref()
             .is_some_and(|l| l.action == action.id);
         let text = if listening {
-            RichText::new("Pulsa una tecla…")
+            RichText::new(i18n::tr("Pulsa una tecla…"))
                 .font(theme::semibold(13.5))
                 .color(egui::Color32::WHITE)
         } else {
@@ -1773,15 +1990,16 @@ impl Launcher {
             .fill(if listening { ACCENT } else { RAISED })
             .stroke(Stroke::new(1.0_f32, edge))
             .corner_radius(4);
+        let gta = key_label(action.default);
         let hint = match &clash {
-            Some(other) => format!(
-                "La misma tecla que {other}. De GTA V: {}. Clic: cambiar · clic derecho: la de \
+            Some(other) => i18n::trf(
+                "La misma tecla que {other}. De GTA V: {gta}. Clic: cambiar · clic derecho: la de \
                  GTA V",
-                key_label(action.default)
+                &[("other", other), ("gta", &gta)],
             ),
-            None => format!(
-                "De GTA V: {}. Clic: cambiar · clic derecho: la de GTA V",
-                key_label(action.default)
+            None => i18n::trf(
+                "De GTA V: {gta}. Clic: cambiar · clic derecho: la de GTA V",
+                &[("gta", &gta)],
             ),
         };
         let response = ui.add(button).on_hover_text(hint);
@@ -1840,7 +2058,7 @@ impl Launcher {
                                 .inner_margin(egui::Margin::symmetric(8, 1))
                                 .show(ui, |ui| {
                                     ui.label(
-                                        RichText::new("Instalada")
+                                        RichText::new(i18n::tr("Instalada"))
                                             .font(theme::semibold(11.5))
                                             .color(OK),
                                     );
@@ -1874,9 +2092,61 @@ impl Launcher {
     fn settings(&mut self, ui: &mut egui::Ui) {
         theme::header(
             ui,
-            "Ajustes",
-            "Cómo se abre Hyper30X y dónde guarda lo que necesita.",
+            "Config",
+            "Idioma, cómo se abre Hyper30X, el juego y dónde guarda lo que necesita.",
         );
+        theme::section(ui, "Idioma", |ui| {
+            let mut language = self.language;
+            theme::row(
+                ui,
+                true,
+                "Idioma",
+                Some("El de Hyper30X: menús, botones y avisos."),
+                |ui| {
+                    theme::segmented(
+                        ui,
+                        &mut language,
+                        &[(i18n::Lang::Es, "Español"), (i18n::Lang::En, "English")],
+                    );
+                },
+            );
+            if language != self.language {
+                self.language = language;
+                i18n::set(language);
+                self.save();
+            }
+        });
+        theme::section(ui, "En el juego", |ui| {
+            let (mut fps_counter, mut controller) = (self.fps_counter, self.controller);
+            theme::row(
+                ui,
+                true,
+                "Contador de FPS",
+                Some(
+                    "Arriba a la izquierda desde el principio: FPS, ms por frame, GPU, VRAM, CPU y \
+                     RAM. F3 lo oculta y lo muestra en el juego.",
+                ),
+                |ui| {
+                    theme::switch(ui, &mut fps_counter);
+                },
+            );
+            theme::row(
+                ui,
+                false,
+                "Mando de Xbox",
+                Some(
+                    "Si hay uno conectado, juega con él (el teclado y el ratón siguen funcionando). \
+                     Apagado: solo teclado y ratón.",
+                ),
+                |ui| {
+                    theme::switch(ui, &mut controller);
+                },
+            );
+            if (fps_counter, controller) != (self.fps_counter, self.controller) {
+                (self.fps_counter, self.controller) = (fps_counter, controller);
+                self.save();
+            }
+        });
         let mut open_big = false;
         theme::section(ui, "Lanzador", |ui| {
             let mut start_big = self.start_big;
@@ -1931,8 +2201,8 @@ impl Launcher {
         theme::section(ui, "Carpetas", |ui| {
             for (i, (name, path, note)) in rows.iter().enumerate() {
                 let detail = match path {
-                    Some(path) => format!("{}\n{note}", path.display()),
-                    None => "(sin carpeta de usuario)".to_owned(),
+                    Some(path) => format!("{}\n{}", path.display(), i18n::tr(note)),
+                    None => i18n::tr("(sin carpeta de usuario)").to_owned(),
                 };
                 let folder = path.as_ref().and_then(|p| {
                     if p.extension().is_some() {
@@ -1947,7 +2217,10 @@ impl Launcher {
                     {
                         let _ = std::fs::create_dir_all(&folder);
                         if let Err(e) = Command::new("explorer").arg(&folder).spawn() {
-                            failed = Some(format!("No pude abrir {}: {e}", folder.display()));
+                            failed = Some(i18n::trf(
+                                "No pude abrir {path}: {e}",
+                                &[("path", &folder.display()), ("e", &e)],
+                            ));
                         }
                     }
                 });
@@ -1959,10 +2232,95 @@ impl Launcher {
         theme::section(ui, "Para otro disco", |ui| {
             ui.add_space(9.0);
             ui.label(
-                RichText::new(
+                RichText::new(i18n::tr(
                     "Pon cache_dir y data_dir en [paths] del archivo de ajustes (ver \
                      hyper30x.example.toml) y vuelve a abrir Hyper30X.",
-                )
+                ))
+                .font(theme::regular(13.5))
+                .color(MUTED),
+            );
+            ui.add_space(9.0);
+        });
+    }
+
+    /// The Motor page: the engines, the one in use, the one for this card,
+    /// and the button to change.
+    fn engines_page(&mut self, ui: &mut egui::Ui) {
+        use crate::engines::{self, ENGINES};
+        theme::header(
+            ui,
+            "Motor",
+            "El motor es el emulador que corre el juego. Hyper es el de Hyper30X; los demás son de \
+             otros autores, como ellos los publican.",
+        );
+        let vendor = self.gpu.as_ref().map(|g| g.vendor);
+        let mut picked = None;
+        theme::section(ui, "Motores", |ui| {
+            for (i, engine) in ENGINES.iter().enumerate() {
+                let installed = engines::installed(engine);
+                let suits = engines::suits(engine, vendor);
+                let in_use = std::ptr::eq(engine, self.engine);
+                let mut detail = format!(
+                    "{} · {}\n{}",
+                    engine.author,
+                    engine.version,
+                    i18n::tr(engine.about)
+                );
+                if !installed {
+                    detail.push_str(&format!("\n{}", i18n::tr("No incluido en esta copia")));
+                }
+                let title = if suits && std::ptr::eq(engine, engines::default_for(vendor)) {
+                    format!(
+                        "{}  ·  {}",
+                        engine.name,
+                        i18n::tr("Recomendado para tu tarjeta")
+                    )
+                } else if !suits {
+                    let only = match engine.cards {
+                        engines::Cards::Nvidia => "Solo NVIDIA",
+                        engines::Cards::Amd => "Solo AMD",
+                    };
+                    format!("{}  ·  {}", engine.name, i18n::tr(only))
+                } else {
+                    engine.name.to_owned()
+                };
+                theme::row(ui, i == 0, &title, Some(&detail), |ui| {
+                    if in_use {
+                        ui.label(
+                            RichText::new(i18n::tr("En uso"))
+                                .font(theme::semibold(13.5))
+                                .color(OK),
+                        );
+                    } else if installed && ui.add(theme::secondary("Usar")).clicked() {
+                        picked = Some(engine);
+                    }
+                    if ui
+                        .add(theme::secondary("Código fuente"))
+                        .on_hover_text(engine.source)
+                        .clicked()
+                    {
+                        let _ = Command::new("explorer").arg(engine.source).spawn();
+                    }
+                });
+            }
+        });
+        if let Some(engine) = picked {
+            self.engine = engine;
+            if self.save() {
+                self.tell(
+                    i18n::trf("Motor elegido: {name}.", &[("name", &engine.name)]),
+                    false,
+                );
+            }
+        }
+        theme::section(ui, "Con este motor", |ui| {
+            ui.add_space(9.0);
+            ui.label(
+                RichText::new(i18n::tr(
+                    "Las teclas, el perfil y la preparación de Hyper30X son del motor Hyper. Los \
+                     otros usan sus propias teclas y ajustes, y guardan su caché y sus partidas en \
+                     su carpeta.",
+                ))
                 .font(theme::regular(13.5))
                 .color(MUTED),
             );
@@ -1998,6 +2356,20 @@ fn with_motion_blur(text: &str, on: bool) -> Option<String> {
     text.contains(&from).then(|| text.replacen(&from, &to, 1))
 }
 
+/// Whether the game draws at `output`, bigger than `screen`, where
+/// Automática would draw less: what lies past the screen is not seen. On a
+/// smaller screen Automática itself stays at 1920x1080, the least the title
+/// was tried at, and then there is nothing better to say.
+fn past_the_screen(output: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> bool {
+    let auto = crate::display::output_for(Some("auto"), screen);
+    match (output, screen, auto) {
+        (Some((w, h)), Some((sw, sh)), Some((aw, ah))) => {
+            (w > sw || h > sh) && u64::from(w) * u64::from(h) > u64::from(aw) * u64::from(ah)
+        }
+        _ => false,
+    }
+}
+
 /// Whether `resolution` (`WxH`, or `auto`) is more than half again as wide
 /// as `screen`.
 fn oversized(resolution: &str, screen: Option<(u32, u32)>) -> bool {
@@ -2012,9 +2384,9 @@ fn oversized(resolution: &str, screen: Option<(u32, u32)>) -> bool {
 
 fn resolution_label(value: &str, auto: &str) -> String {
     match value {
-        "auto" => format!("Automática ({auto})"),
-        "3840x2160" => "3840x2160 (la de la consola)".to_owned(),
-        "1280x720" | "1664x936" => format!("{value} (experimental)"),
+        "auto" => i18n::trf("Automática ({auto})", &[("auto", &auto)]),
+        "3840x2160" => i18n::tr("3840x2160 (la de la consola)").to_owned(),
+        "1280x720" | "1664x936" => i18n::trf("{value} (experimental)", &[("value", &value)]),
         other => other.to_owned(),
     }
 }
@@ -2036,13 +2408,7 @@ fn saves_memory(memory: Option<u64>) -> bool {
 fn in_console(args: impl FnOnce(&mut Command)) -> std::io::Result<Child> {
     let mut command = Command::new(std::env::current_exe()?);
     args(&mut command);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x10;
-        command.creation_flags(CREATE_NEW_CONSOLE);
-    }
-    command.spawn()
+    spawn_apart(command, None)
 }
 
 /// Starts `Hyper30X.exe` again with what `args` adds, without a console
@@ -2051,26 +2417,47 @@ fn in_console(args: impl FnOnce(&mut Command)) -> std::io::Result<Child> {
 fn hidden_run(args: impl FnOnce(&mut Command), log: &Path) -> std::io::Result<Child> {
     let mut command = Command::new(std::env::current_exe()?);
     args(&mut command);
-    if let Some(folder) = log.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let file = std::fs::File::create(log)?;
-    command
-        .env("HYPER30X_SIN_CONSOLA", "1")
-        .stdin(Stdio::null())
-        .stdout(file.try_clone()?)
-        .stderr(file);
+    command.env("HYPER30X_SIN_CONSOLA", "1");
+    spawn_apart(command, Some(log))
+}
+
+/// Starts `command` in a console of its own or, with a `log` (written anew),
+/// without one or any window of its own, what it prints going there. It
+/// may take the foreground.
+fn spawn_apart(mut command: Command, log: Option<&Path>) -> std::io::Result<Child> {
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+    use std::os::windows::process::CommandExt;
+    match log {
+        None => {
+            #[cfg(windows)]
+            {
+                const CREATE_NEW_CONSOLE: u32 = 0x10;
+                command.creation_flags(CREATE_NEW_CONSOLE);
+            }
+        }
+        Some(log) => {
+            if let Some(folder) = log.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            let file = std::fs::File::create(log)?;
+            command
+                .stdin(Stdio::null())
+                .stdout(file.try_clone()?)
+                .stderr(file);
+            #[cfg(windows)]
+            {
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(CREATE_NO_WINDOW);
+            }
+        }
     }
     let child = command.spawn()?;
     #[cfg(windows)]
-    // SAFETY: a plain call naming the process just started.
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id());
+    if log.is_some() {
+        // SAFETY: a plain call naming the process just started.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id());
+        }
     }
     Ok(child)
 }
@@ -2234,6 +2621,16 @@ mod tests {
         assert!(!oversized("3840x2160", Some((3840, 2160))));
         assert!(!oversized("auto", Some((1280, 960))));
         assert!(!oversized("3840x2160", None));
+    }
+
+    #[test]
+    fn past_the_screen_only_where_automatica_draws_less() {
+        // Automática on a 1280x960 screen draws 1920x1080 itself.
+        assert!(!past_the_screen(Some((1920, 1080)), Some((1280, 960))));
+        assert!(past_the_screen(Some((2560, 1440)), Some((1280, 960))));
+        assert!(past_the_screen(Some((2560, 1440)), Some((1920, 1080))));
+        assert!(!past_the_screen(Some((1920, 1080)), Some((1920, 1080))));
+        assert!(!past_the_screen(Some((2560, 1440)), None));
     }
 
     #[test]

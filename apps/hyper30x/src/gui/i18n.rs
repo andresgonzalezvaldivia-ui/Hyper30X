@@ -1,0 +1,678 @@
+//! The launcher's language: Spanish, the one it is written in, or English
+//! (the Config page, `[lanzador].idioma`; unset, the system's). Every text
+//! the launcher shows is written in Spanish; [`tr`] gives its English when
+//! that is the language chosen, and the Spanish where there is none yet.
+//! [`trf`] does the same for a text with `{name}` places in it.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Es,
+    En,
+}
+
+impl Lang {
+    /// Its code in the config file.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Es => "es",
+            Lang::En => "en",
+        }
+    }
+
+    /// The language a code names (`es`, `en`, or their names).
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim().to_lowercase().as_str() {
+            "es" | "español" | "espanol" | "spanish" => Some(Lang::Es),
+            "en" | "english" | "inglés" | "ingles" => Some(Lang::En),
+            _ => None,
+        }
+    }
+
+    /// The language `code` names, else the system's.
+    pub fn or_system(code: Option<&str>) -> Self {
+        code.and_then(Self::from_code).unwrap_or_else(Self::system)
+    }
+
+    /// The system's: Spanish where Windows shows Spanish, else English.
+    pub fn system() -> Self {
+        #[cfg(windows)]
+        {
+            // SAFETY: a plain query.
+            let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+            // The primary language is the low ten bits; 0x0A is Spanish.
+            if id & 0x3ff == 0x0a {
+                Lang::Es
+            } else {
+                Lang::En
+            }
+        }
+        #[cfg(not(windows))]
+        Lang::Es
+    }
+}
+
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+/// Makes `lang` the language of every text from now on.
+pub fn set(lang: Lang) {
+    ENGLISH.store(lang == Lang::En, Ordering::Relaxed);
+}
+
+/// The language chosen.
+pub fn current() -> Lang {
+    if ENGLISH.load(Ordering::Relaxed) {
+        Lang::En
+    } else {
+        Lang::Es
+    }
+}
+
+/// `es` in the language chosen.
+pub fn tr(es: &str) -> &str {
+    tr_in(current(), es)
+}
+
+/// `template` in the language chosen, each `{name}` in it replaced by the
+/// value given for that name.
+pub fn trf(template: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    trf_in(current(), template, values)
+}
+
+/// [`tr`] in `lang`.
+fn tr_in(lang: Lang, es: &str) -> &str {
+    match lang {
+        Lang::Es => es,
+        Lang::En => table().get(es).copied().unwrap_or(es),
+    }
+}
+
+/// [`trf`] in `lang`.
+fn trf_in(lang: Lang, template: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    let mut text = tr_in(lang, template).to_owned();
+    for (name, value) in values {
+        text = text.replace(&format!("{{{name}}}"), &value.to_string());
+    }
+    text
+}
+
+fn table() -> &'static HashMap<&'static str, &'static str> {
+    static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    TABLE.get_or_init(|| PAIRS.iter().copied().collect())
+}
+
+/// Each text in Spanish and in English.
+const PAIRS: &[(&str, &str)] = &[
+    // The pages.
+    ("Jugar", "Play"),
+    ("Motor", "Engine"),
+    ("Teclas", "Keys"),
+    ("Versiones", "Releases"),
+    ("Config", "Settings"),
+    ("Versión {v}", "Version {v}"),
+    (
+        "Pantalla completa, para jugar con mando",
+        "Full screen, to play with a controller",
+    ),
+    ("Cambios sin guardar", "Unsaved changes"),
+    ("Preparando el juego", "Preparing the game"),
+    ("Juego en marcha", "Game running"),
+    // Play.
+    ("Rendimiento", "Performance"),
+    (
+        "Ajustes recomendados para este PC",
+        "Recommended settings for this PC",
+    ),
+    (
+        "En uso: perfil ultra, la resolución de tu pantalla, Series X, sin trazado de rayos ni desenfoque de movimiento.",
+        "In use: ultra profile, your screen's resolution, Series X, no ray tracing or motion blur.",
+    ),
+    (
+        "Perfil ultra, la resolución de tu pantalla, Series X, sin trazado de rayos ni desenfoque de movimiento: lo que mejor va aquí.",
+        "Ultra profile, your screen's resolution, Series X, no ray tracing or motion blur: what runs best here.",
+    ),
+    ("En uso", "In use"),
+    ("Aplicar", "Apply"),
+    ("Perfil", "Profile"),
+    ("Rápido", "Fast"),
+    ("Ultra", "Ultra"),
+    ("Seguro", "Safe"),
+    ("Más de 30 FPS", "More than 30 FPS"),
+    (
+        "Menús y vídeos a 60; en la calle depende de la GPU.",
+        "Menus and videos at 60; in the streets it depends on the GPU.",
+    ),
+    ("Perfil Series S", "Series S profile"),
+    (
+        "1080p y menos memoria: el más ligero con 32 GB de RAM.",
+        "1080p and less memory: the lightest with 32 GB of RAM.",
+    ),
+    ("Trazado de rayos", "Ray tracing"),
+    (
+        "Luz indirecta en interiores; un tercio más lento.",
+        "Indirect light indoors; a third slower.",
+    ),
+    ("Tarjeta gráfica", "Graphics card"),
+    (
+        "Ninguna con Direct3D 12 nivel 12_0",
+        "None with Direct3D 12 feature level 12_0",
+    ),
+    ("Pantalla", "Display"),
+    ("Preparación", "Preparation"),
+    ("Estado del PC", "PC status"),
+    ("JUEGO", "GAME"),
+    ("título", "title"),
+    ("Juego", "Game"),
+    ("Ningún juego elegido", "No game chosen"),
+    (
+        "Elige el exe del juego de Xbox, el que está junto a MicrosoftGame.config.",
+        "Choose the Xbox game's exe, the one next to MicrosoftGame.config.",
+    ),
+    ("Cambiar…", "Change…"),
+    ("Elegir juego…", "Choose game…"),
+    ("Elegido: {exe}", "Chosen: {exe}"),
+    (
+        "No pude abrir el selector: {e}",
+        "Could not open the file picker: {e}",
+    ),
+    ("Pantalla completa", "Full screen"),
+    (
+        "En el juego, F11 o Alt+Enter la cambian.",
+        "In the game, F11 or Alt+Enter switch it.",
+    ),
+    ("Resolución", "Resolution"),
+    (
+        "Con el perfil Series S el juego usa 1920x1080: con más no arranca.",
+        "With the Series S profile the game uses 1920x1080: it does not start with more.",
+    ),
+    (
+        "Mucho más grande que tu pantalla ({screen}): cuesta mucho más cada frame y no se ve mejor. La automática va más rápida.",
+        "Much bigger than your screen ({screen}): each frame costs much more and it looks no better. Automatic is faster.",
+    ),
+    (
+        "Tu pantalla: {screen}. El juego dibuja a 2/3 de la elegida: menos resolución, más FPS.",
+        "Your screen: {screen}. The game draws at 2/3 of the one chosen: less resolution, more FPS.",
+    ),
+    ("Automática ({auto})", "Automatic ({auto})"),
+    ("3840x2160 (la de la consola)", "3840x2160 (the console's)"),
+    ("{value} (experimental)", "{value} (experimental)"),
+    ("Desenfoque de movimiento", "Motion blur"),
+    (
+        "El del juego. Con los FPS de un PC deja estelas detrás de lo que se mueve: mejor apagado.",
+        "The game's own. At a PC's frame rates it leaves trails behind what moves: better off.",
+    ),
+    ("Shaders y pipelines", "Shaders and pipelines"),
+    (
+        "Otra ventana de Hyper30X lo está preparando: unos minutos.",
+        "Another Hyper30X window is preparing it: a few minutes.",
+    ),
+    (
+        "Traduciendo los shaders y creando los pipelines: unos minutos.",
+        "Translating the shaders and making the pipelines: a few minutes.",
+    ),
+    ("Listo para esta versión.", "Ready for this version."),
+    (
+        "Sin preparar: la primera partida dará tirones mientras se crean. Una vez al instalar o actualizar Hyper30X o el driver de la GPU.",
+        "Not prepared: the first session will stutter while they are made. Once after installing or updating Hyper30X or the GPU driver.",
+    ),
+    ("Preparando…", "Preparing…"),
+    ("Volver a preparar", "Prepare again"),
+    ("Preparar", "Prepare"),
+    (
+        "Preparando el juego: unos minutos.",
+        "Preparing the game: a few minutes.",
+    ),
+    (
+        "Preparando el juego en la consola Hyper30X: unos minutos.",
+        "Preparing the game in the Hyper30X console: a few minutes.",
+    ),
+    (
+        "No pude preparar el juego: {e}",
+        "Could not prepare the game: {e}",
+    ),
+    (
+        "Juego preparado: la próxima partida cargará más rápido.",
+        "Game prepared: the next session will load faster.",
+    ),
+    (
+        "La preparación terminó con un error ({status}).",
+        "The preparation ended with an error ({status}).",
+    ),
+    (
+        "Espera a que termine la preparación del juego.",
+        "Wait for the game's preparation to finish.",
+    ),
+    (
+        "Espera a que termine la preparación.",
+        "Wait for the preparation to finish.",
+    ),
+    (
+        "Primero elige el exe del juego.",
+        "Choose the game's exe first.",
+    ),
+    ("Iniciando el juego.", "Starting the game."),
+    (
+        "El juego arranca en la consola Hyper30X, con todo el registro.",
+        "The game starts in the Hyper30X console, with the whole log.",
+    ),
+    (
+        "No pude arrancar el juego: {e}",
+        "Could not start the game: {e}",
+    ),
+    ("El juego terminó.", "The game ended."),
+    (
+        " Informe copiado al portapapeles.",
+        " Report copied to the clipboard.",
+    ),
+    (
+        "Perdí la pista del juego: {e}",
+        "Lost track of the game: {e}",
+    ),
+    ("En marcha", "Running"),
+    ("Reintentar en modo seguro", "Retry in safe mode"),
+    ("Copiar informe", "Copy report"),
+    (
+        "Informe copiado al portapapeles.",
+        "Report copied to the clipboard.",
+    ),
+    ("No pude copiar el informe.", "Could not copy the report."),
+    ("Cerrado para jugar: {list}.", "Closed to play: {list}."),
+    ("Siguen abiertos: {list}.", "Still open: {list}."),
+    ("Abriendo el setup.", "Opening the setup."),
+    (
+        "No pude abrir el setup: {e}",
+        "Could not open the setup: {e}",
+    ),
+    (
+        "No sé dónde guardar los ajustes (no hay carpeta de usuario).",
+        "I do not know where to save the settings (no user folder).",
+    ),
+    ("Ajustes guardados en {path}", "Settings saved to {path}"),
+    (
+        "No pude guardar los ajustes: {e}",
+        "Could not save the settings: {e}",
+    ),
+    (
+        "Ajustes recomendados para este PC guardados.",
+        "Recommended settings for this PC saved.",
+    ),
+    (
+        "No pude poner el desenfoque de movimiento en los ajustes del juego: {e}",
+        "Could not set motion blur in the game's settings: {e}",
+    ),
+    ("la del juego", "the game's"),
+    ("Perfil {name}", "{name} profile"),
+    ("más de 30 FPS", "more than 30 FPS"),
+    ("trazado de rayos", "ray tracing"),
+    ("modo de poca memoria", "low-memory mode"),
+    // The PC's state.
+    (
+        "Menos del mínimo (32 GB): el juego llega a usar 25-30 GB y con esta memoria se cierra al cargar o al empezar. El setup puede ponerte memoria virtual (irá lento); lo que lo arregla es más RAM.",
+        "Below the minimum (32 GB): the game uses up to 25-30 GB and with this memory it closes while loading or starting. The setup can give you virtual memory (it will be slow); what fixes it is more RAM.",
+    ),
+    (
+        "El modo de poca memoria va solo, pero el juego llega a usar más de 20 GB: cierra el navegador y los lanzadores de juegos antes de jugar.",
+        "The low-memory mode is on by itself, but the game uses more than 20 GB: close the browser and game launchers before playing.",
+    ),
+    (
+        "El modo de poca memoria está apagado (HYPER30X_POCA_MEMORIA=0): al empezar la partida la GPU puede caerse.",
+        "The low-memory mode is off (HYPER30X_POCA_MEMORIA=0): the GPU may fail when play starts.",
+    ),
+    ("Memoria: {gb} GB", "Memory: {gb} GB"),
+    ("Memoria: no pude leerla", "Memory: could not read it"),
+    (
+        "Tarjeta de {gb} GB: menos de lo que usa el juego",
+        "{gb} GB card: less than the game uses",
+    ),
+    (
+        "El juego usa unos 10 GB de la tarjeta: con menos se puede cerrar al cargar. Pon el perfil Series S (usa menos) y la resolución en Automática.",
+        "The game uses about 10 GB of the card: with less it can close while loading. Use the Series S profile (it uses less) and Automatic resolution.",
+    ),
+    (
+        "Memoria virtual nueva: falta reiniciar",
+        "New virtual memory: restart needed",
+    ),
+    (
+        "El setup la dejó en {gb} GB fijos, pero vale desde que reinicies Windows. Hasta entonces el juego se puede quedar sin memoria y cerrarse.",
+        "The setup set it to a fixed {gb} GB, but it applies once you restart Windows. Until then the game can run out of memory and close.",
+    ),
+    (
+        "Resolución {res} en una pantalla de {screen}",
+        "Resolution {res} on a {screen} screen",
+    ),
+    (
+        "Dibuja y copia mucho más cada frame y no se ve mejor: ponla en Automática (Pantalla → Resolución) para más FPS.",
+        "It draws and copies much more each frame and looks no better: set it to Automatic (Display → Resolution) for more FPS.",
+    ),
+    (
+        "Memoria {name} a {speed} MHz",
+        "{name} memory at {speed} MHz",
+    ),
+    (
+        "Es la velocidad base de la memoria. Si la tuya es más rápida (lo dice su nombre o su caja, p. ej. 3600), activa su perfil DOCP, XMP o EXPO en la BIOS: el emulador va limitado por la memoria, y en los Ryzen el enlace entre chiplets va a su velocidad.",
+        "It is the memory's base speed. If yours is faster (its name or box says so, e.g. 3600), turn on its DOCP, XMP or EXPO profile in the BIOS: the emulator is limited by memory, and on Ryzens the link between chiplets runs at its speed.",
+    ),
+    (
+        "El driver genera un frame entre cada dos y duplica los FPS que ves; los del juego no cambian, y con pocos se nota más retraso y algún borrón al moverse. Solo con el juego a pantalla completa.",
+        "The driver makes a frame between every two and doubles the FPS you see; the game's own do not change, and with few there is more lag and some blur when moving. Only with the game full screen.",
+    ),
+    (
+        "AMD Fluid Motion Frames encendido",
+        "AMD Fluid Motion Frames on",
+    ),
+    (
+        "AMD Fluid Motion Frames apagado",
+        "AMD Fluid Motion Frames off",
+    ),
+    (
+        "{what} Enciéndelo con el setup o en AMD Software → Juegos → Gráficos.",
+        "{what} Turn it on with the setup or in AMD Software → Gaming → Graphics.",
+    ),
+    ("AMD Fluid Motion Frames", "AMD Fluid Motion Frames"),
+    (
+        "En AMD Software → Juegos → Gráficos. {what}",
+        "In AMD Software → Gaming → Graphics. {what}",
+    ),
+    (
+        "Ninguno: el setup te deja elegirlos (lanzadores, el fondo animado…).",
+        "None: the setup lets you choose them (launchers, the animated wallpaper…).",
+    ),
+    (
+        " El fondo animado vuelve al terminar.",
+        " The animated wallpaper comes back when it ends.",
+    ),
+    (
+        "Programas que se cierran al jugar",
+        "Programs closed while playing",
+    ),
+    ("Abrir el setup", "Open the setup"),
+    ("Libre en {drive} {gb} GB", "Free on {drive} {gb} GB"),
+    (
+        "El driver de la GPU guarda ahí sus shaders: deja al menos 10 GB libres o la carga irá más lenta.",
+        "The GPU driver keeps its shaders there: leave at least 10 GB free or loading will be slower.",
+    ),
+    (
+        "Juego preparado con esta versión",
+        "Game prepared with this version",
+    ),
+    (
+        "Juego sin preparar con esta versión",
+        "Game not prepared with this version",
+    ),
+    ("Volver a mirar", "Check again"),
+    // Keys.
+    (
+        "Cada control del mando de Xbox y la tecla o el botón del ratón que lo hace: a pie, en vehículo o siempre. Haz clic en una tecla y pulsa la nueva (para un botón del ratón, haz clic con él encima). Clic derecho: la de GTA V.",
+        "Each Xbox controller input and the key or mouse button that does it: on foot, in a vehicle or always. Click a key and press the new one (for a mouse button, click with it over the key). Right click: GTA V's.",
+    ),
+    ("Botones", "Buttons"),
+    ("Gatillos y parachoques", "Triggers and bumpers"),
+    ("Cruceta", "D-pad"),
+    ("Sticks", "Sticks"),
+    ("Vista y Menú", "View and Menu"),
+    ("Del emulador", "The emulator's"),
+    ("Ratón", "Mouse"),
+    ("Sensibilidad", "Sensitivity"),
+    ("Invertir el eje vertical", "Invert the vertical axis"),
+    ("Guardar", "Save"),
+    ("Volver a las de GTA V", "Back to GTA V's"),
+    (
+        "Teclas de GTA V restauradas (falta guardar).",
+        "GTA V's keys restored (not saved yet).",
+    ),
+    ("Cancelar", "Cancel"),
+    ("Stick derecho", "Right stick"),
+    ("La cámara", "The camera"),
+    (
+        "El ratón (sensibilidad e inversión, abajo)",
+        "The mouse (sensitivity and inversion, below)",
+    ),
+    ("Pulsa una tecla…", "Press a key…"),
+    (
+        "La misma tecla que {other}. De GTA V: {gta}. Clic: cambiar · clic derecho: la de GTA V",
+        "The same key as {other}. GTA V's: {gta}. Click: change · right click: GTA V's",
+    ),
+    (
+        "De GTA V: {gta}. Clic: cambiar · clic derecho: la de GTA V",
+        "GTA V's: {gta}. Click: change · right click: GTA V's",
+    ),
+    ("A pie", "On foot"),
+    ("En vehículo", "In a vehicle"),
+    ("Siempre", "Always"),
+    // Releases.
+    (
+        "Lo que trae cada versión de Hyper30X.",
+        "What each Hyper30X version brings.",
+    ),
+    ("Instalada", "Installed"),
+    // Config.
+    (
+        "Idioma, cómo se abre Hyper30X, el juego y dónde guarda lo que necesita.",
+        "Language, how Hyper30X opens, the game, and where it keeps what it needs.",
+    ),
+    ("Idioma", "Language"),
+    (
+        "El de Hyper30X: menús, botones y avisos.",
+        "Hyper30X's own: menus, buttons and messages.",
+    ),
+    ("Lanzador", "Launcher"),
+    ("Abrir en Big Picture", "Open in Big Picture"),
+    (
+        "A pantalla completa, para jugar con mando; el juego arranca sin consola.",
+        "Full screen, to play with a controller; the game starts without its console.",
+    ),
+    ("Big Picture", "Big Picture"),
+    (
+        "Ahora, sin cambiar cómo se abre.",
+        "Now, without changing how it opens.",
+    ),
+    ("Abrir", "Open"),
+    ("En el juego", "In the game"),
+    ("Contador de FPS", "FPS counter"),
+    (
+        "Arriba a la izquierda desde el principio: FPS, ms por frame, GPU, VRAM, CPU y RAM. F3 lo oculta y lo muestra en el juego.",
+        "Top left from the start: FPS, ms per frame, GPU, VRAM, CPU and RAM. F3 hides and shows it in the game.",
+    ),
+    ("Mando de Xbox", "Xbox controller"),
+    (
+        "Si hay uno conectado, juega con él (el teclado y el ratón siguen funcionando). Apagado: solo teclado y ratón.",
+        "If one is plugged in, it plays (the keyboard and mouse still work). Off: keyboard and mouse only.",
+    ),
+    ("Archivo de ajustes", "Settings file"),
+    (
+        "Teclas, ratón, perfil y pantalla.",
+        "Keys, mouse, profile and display.",
+    ),
+    ("Caché", "Cache"),
+    (
+        "Shaders y pipelines traducidos. Se puede borrar: se rehace.",
+        "Translated shaders and pipelines. It can be deleted: it is made again.",
+    ),
+    ("Partidas", "Saves"),
+    (
+        "Partidas guardadas, crashes.log y el registro de la última partida. No la borres.",
+        "Saved games, crashes.log and the last session's log. Do not delete it.",
+    ),
+    ("Carpetas", "Folders"),
+    ("(sin carpeta de usuario)", "(no user folder)"),
+    ("Abrir carpeta", "Open folder"),
+    ("No pude abrir {path}: {e}", "Could not open {path}: {e}"),
+    ("Para otro disco", "For another drive"),
+    (
+        "Pon cache_dir y data_dir en [paths] del archivo de ajustes (ver hyper30x.example.toml) y vuelve a abrir Hyper30X.",
+        "Put cache_dir and data_dir in [paths] of the settings file (see hyper30x.example.toml) and open Hyper30X again.",
+    ),
+    // Profiles.
+    (
+        "Las mejoras de velocidad medidas, sin los parches del renderizador.",
+        "The measured speed-ups, without the renderer patches.",
+    ),
+    (
+        "El rápido y los parches del renderizador: medido, un 11-22 % más FPS y un tercio de los tirones. El recomendado.",
+        "Fast plus the renderer patches: measured 11-22 % more FPS and a third of the stutter. The recommended one.",
+    ),
+    (
+        "Sin las vías más nuevas: si ves fallos gráficos o cuelgues.",
+        "Without the newest paths: if you see graphical glitches or hangs.",
+    ),
+    // The crash report's rows.
+    ("sí", "yes"),
+    ("no", "no"),
+    ("Requisitos", "Requirements"),
+    ("los cumple", "met"),
+    ("por debajo del mínimo: {what}", "below the minimum: {what}"),
+    ("Modo de poca memoria", "Low-memory mode"),
+    ("Libre en el disco del sistema", "Free on the system drive"),
+    ("Preparado", "Prepared"),
+    // Big Picture.
+    ("Iniciando juego…", "Starting game…"),
+    ("Entrando…", "Entering…"),
+    ("Optimizar", "Optimize"),
+    ("Auto: {what}", "Auto: {what}"),
+    ("Activado", "On"),
+    ("Desactivado", "Off"),
+    ("Listo", "Ready"),
+    ("Sin preparar", "Not prepared"),
+    ("Escritorio", "Desktop"),
+    ("Ventana normal", "Normal window"),
+    ("Salir", "Exit"),
+    ("Cerrar Hyper30X", "Close Hyper30X"),
+    ("Elegir juego", "Choose game"),
+    ("Elegir", "Choose"),
+    ("Flechas", "Arrows"),
+    ("Moverse", "Move"),
+    (
+        "La primera partida de una versión nueva tarda más mientras el driver crea los pipelines.",
+        "The first session of a new version takes longer while the driver makes the pipelines.",
+    ),
+    ("Volver", "Back"),
+    ("El juego se cerró", "The game closed"),
+    ("El juego terminó", "The game ended"),
+    ("El juego está en marcha.", "The game is running."),
+    (
+        "Elige el exe del juego de Xbox con JUGAR.",
+        "Choose the Xbox game's exe with PLAY.",
+    ),
+    (
+        "Sin preparar: la primera partida dará tirones.",
+        "Not prepared: the first session will stutter.",
+    ),
+    ("Listo para jugar.", "Ready to play."),
+    ("Mando conectado", "Controller connected"),
+    ("Teclado y ratón", "Keyboard and mouse"),
+    ("JUGAR", "PLAY"),
+    // The Motor page.
+    (
+        "El motor es el emulador que corre el juego. Hyper es el de Hyper30X; los demás son de otros autores, como ellos los publican.",
+        "The engine is the emulator the game runs on. Hyper is Hyper30X's own; the others are by other authors, as they publish them.",
+    ),
+    ("Motores", "Engines"),
+    (
+        "La base de Hyper30X tal cual, con los ajustes de su scripts/play.ps1 y, con menos de 64 GB de RAM, su modo de poca memoria (sin él, en un PC de 32 GB la GPU se cae al empezar). Su repositorio ya no está en GitHub; esta es su última versión.",
+        "Hyper30X's base as it is, with its scripts/play.ps1 settings and, under 64 GB of RAM, its low-memory mode (without it, on a 32 GB PC the GPU fails when play starts). Its repository is no longer on GitHub; this is its last version.",
+    ),
+    (
+        "El de Hyper30X: Belobug con las mejoras medidas en un Ryzen 9 5950X con una RX 6950 XT, el modo de poca memoria y las teclas de GTA V.",
+        "Hyper30X's own: Belobug with the speed-ups measured on a Ryzen 9 5950X with an RX 6950 XT, the low-memory mode and GTA V's keys.",
+    ),
+    (
+        "El de Hyper30X para NVIDIA: sin los parches que leen la memoria del juego a través del bus (en NVIDIA bajan a 3 FPS, según VIctory-NVIDIA). Sin probar en una NVIDIA.",
+        "Hyper30X's own for NVIDIA: without the patches that read the game's memory across the bus (on NVIDIA they fall to 3 FPS, per VIctory-NVIDIA). Not tried on an NVIDIA card.",
+    ),
+    (
+        "Para Radeon RX 6000 o más nueva, con ajustes según la VRAM, la RAM y los hilos del PC (los de su lanzador). Va desde 8 GB de VRAM y 16 GB de RAM.",
+        "For Radeon RX 6000 or newer, with settings for the PC's VRAM, RAM and threads (its launcher's). Runs from 8 GB of VRAM and 16 GB of RAM.",
+    ),
+    (
+        "Para GeForce: DLSS y su generación de frames (con los archivos de NVIDIA, que pide al empezar), menú F1 en el juego. En una Radeon (RX 6950 XT, 32 GB) se cerró al empezar la partida.",
+        "For GeForce: DLSS and its frame generation (with NVIDIA's files, which it asks for at the start), F1 menu in the game. On a Radeon (RX 6950 XT, 32 GB) it closed when play started.",
+    ),
+    ("Recomendado para tu tarjeta", "Recommended for your card"),
+    ("En uso", "In use"),
+    ("Usar", "Use"),
+    ("No incluido en esta copia", "Not included in this copy"),
+    ("Solo NVIDIA", "NVIDIA only"),
+    ("Solo AMD", "AMD only"),
+    ("Código fuente", "Source code"),
+    ("Motor elegido: {name}.", "Engine chosen: {name}."),
+    ("Con este motor", "With this engine"),
+    (
+        "Las teclas, el perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan sus propias teclas y ajustes, y guardan su caché y sus partidas en su carpeta.",
+        "Hyper30X's keys, profile and preparation are the Hyper engine's. The others use their own keys and settings, and keep their cache and saves in their own folder.",
+    ),
+    ("Carpeta del motor", "Engine folder"),
+    (
+        "No pude arrancar el motor {name}: {e}",
+        "Could not start the {name} engine: {e}",
+    ),
+    (
+        "Iniciando el juego con {name}.",
+        "Starting the game with {name}.",
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_text_is_twice_in_the_table() {
+        let mut seen = std::collections::HashSet::new();
+        let twice: Vec<_> = PAIRS
+            .iter()
+            .filter(|(es, en)| !seen.insert(*es) && table()[es] != *en)
+            .collect();
+        assert!(twice.is_empty(), "{twice:?}");
+    }
+
+    #[test]
+    fn places_are_kept_in_english() {
+        for (es, en) in PAIRS {
+            assert_eq!(places(es), places(en), "{es}");
+        }
+    }
+
+    /// The `{name}` places of `text`, sorted.
+    fn places(text: &str) -> Vec<String> {
+        let mut places = Vec::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            let Some(close) = rest[open..].find('}') else {
+                break;
+            };
+            places.push(rest[open..open + close + 1].to_owned());
+            rest = &rest[open + close + 1..];
+        }
+        places.sort();
+        places
+    }
+
+    #[test]
+    fn spanish_is_left_as_it_is_and_english_found() {
+        assert_eq!(tr_in(Lang::En, "Jugar"), "Play");
+        assert_eq!(
+            tr_in(Lang::En, "un texto sin traducir"),
+            "un texto sin traducir"
+        );
+        assert_eq!(
+            trf_in(Lang::En, "Memoria: {gb} GB", &[("gb", &32)]),
+            "Memory: 32 GB"
+        );
+        assert_eq!(tr_in(Lang::Es, "Jugar"), "Jugar");
+        assert_eq!(
+            trf_in(Lang::Es, "Memoria: {gb} GB", &[("gb", &32)]),
+            "Memoria: 32 GB"
+        );
+    }
+
+    #[test]
+    fn languages_are_read_from_their_codes() {
+        assert_eq!(Lang::from_code(" EN "), Some(Lang::En));
+        assert_eq!(Lang::from_code("es"), Some(Lang::Es));
+        assert_eq!(Lang::from_code("fr"), None);
+        assert_eq!(Lang::or_system(Some("en")), Lang::En);
+    }
+}

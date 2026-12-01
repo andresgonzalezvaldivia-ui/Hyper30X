@@ -29,14 +29,10 @@ pub const COMMON: &[(&str, &str)] = &[
     // tenth of the frames went from 175 to 144 ms and the frames over 100 ms
     // from 41 % to 30 %. Nothing on other processors.
     ("HYPER30X_ONE_COMPLEX", "1"),
-    // The copies of title buffers of 64 KiB and more in the card's memory,
-    // not only those of 4 MiB and more (16 GB cards; the base's list of what
-    // is next, not measured there): what shaders wrote in them is found on
-    // the card, not by snapshots and compares on the CPU. On a 5950X with an
-    // RX 6950 XT, Series X at 1080p, ultra: the CPU's preparing from 65 to
-    // 50 ms a frame, 10.8 fps to 12.7 on average, frames over 250 ms from
-    // 7 % to 2 %. Their bytes keep the card copies' cap of the card's size.
-    ("HYPER30X_CARD_BUFFERS_MIN_KB", "64"),
+    // (The copies of title buffers of 64 KiB and more in the card's memory
+    // are no switch of the profile: the GPU crate's default on cards of more
+    // than 12 GiB, `shadow::least_on_card`, where they were measured; smaller
+    // cards keep the base's size.)
 ];
 
 /// The fast profile adds the newest ways: list calls written down and
@@ -67,6 +63,12 @@ pub const ULTRA: &[(&str, &str)] = &[
     ("HYPER30X_PORT_GUARD", "1"),
     ("HYPER30X_PORT_JOURNAL", "1"),
 ];
+
+/// What the Hyper NVIDIA engine leaves out of a profile: the renderer
+/// patches that read the title's memory in place, across the bus, which on
+/// NVIDIA cards fell to 3 fps (VIctory-NVIDIA ffe92c57: "port constants off
+/// unless set (in-place memory read over the bus: 3 fps)").
+pub const NOT_ON_NVIDIA: &[&str] = &["HYPER30X_PORT_CONSTANTS", "HYPER30X_PORT_CBV"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
@@ -110,9 +112,11 @@ pub fn choose(asked: Option<&str>) -> (Profile, Option<String>) {
 }
 
 /// Picks the profile and sets each of its switches that `is_set` says the
-/// user has not set, through `set`.
+/// user has not set, through `set`; for the Hyper NVIDIA engine (`nvidia`)
+/// without [`NOT_ON_NVIDIA`].
 pub fn apply_with(
     asked: Option<&str>,
+    nvidia: bool,
     is_set: impl Fn(&str) -> bool,
     mut set: impl FnMut(&str, &str),
 ) -> Applied {
@@ -123,7 +127,8 @@ pub fn apply_with(
         kept: Vec::new(),
         unknown,
     };
-    for &(name, value) in profile.switches() {
+    let wanted = |name: &&str| !(nvidia && NOT_ON_NVIDIA.contains(name));
+    for &(name, value) in profile.switches().filter(|(name, _)| wanted(name)) {
         if is_set(name) {
             applied.kept.push(name);
         } else {
@@ -134,9 +139,11 @@ pub fn apply_with(
     applied
 }
 
-/// The extras of `[rendimiento]` a run takes from the config file, where the
-/// environment does not set them: more than 30 fps and ray tracing. (The
-/// Series S profile is the `--console series-s` the launcher passes.)
+/// The extras a run takes from the config file, where the environment does
+/// not set them: more than 30 fps and ray tracing (`[rendimiento]`), the FPS
+/// counter (`[pantalla].contador_fps`, yes unless set to no) and, set to no,
+/// the controller (`[mando].usar`). (The Series S profile is the `--console
+/// series-s` the launcher passes.)
 ///
 /// # Safety
 ///
@@ -146,6 +153,12 @@ pub unsafe fn apply_extras(config: &hyper30x_core::Config) -> Vec<&'static str> 
     let wanted = [
         (config.unlocked_fps, "HYPER30X_FRAME_INTERVAL_MS", "16.667"),
         (config.ray_tracing, "HYPER30X_BVH_BUILDER", "1"),
+        (
+            Some(config.fps_counter.unwrap_or(true)),
+            "HYPER30X_PANEL",
+            "1",
+        ),
+        (config.controller.map(|on| !on), "HYPER30X_MANDO", "0"),
     ];
     for (on, name, value) in wanted {
         if on == Some(true) && std::env::var_os(name).is_none() {
@@ -267,9 +280,10 @@ pub unsafe fn apply_low_memory(memory: Option<u64>) -> Vec<&'static str> {
 ///
 /// Changes the process environment: call it while no other thread runs
 /// (first thing in `main`).
-pub unsafe fn apply(asked: Option<&str>) -> Applied {
+pub unsafe fn apply(asked: Option<&str>, nvidia: bool) -> Applied {
     apply_with(
         asked,
+        nvidia,
         |name| std::env::var_os(name).is_some(),
         // SAFETY: the caller guarantees no other thread reads or writes
         // the environment meanwhile.
@@ -297,6 +311,7 @@ mod tests {
         let mut written = Vec::new();
         let applied = apply_with(
             None,
+            false,
             |name| name == "HYPER30X_JOIN_PARTS",
             |name, value| written.push((name.to_owned(), value.to_owned())),
         );
@@ -316,6 +331,7 @@ mod tests {
         let mut written = Vec::new();
         let applied = apply_with(
             Some("seguro"),
+            false,
             |_| false,
             |n, v| written.push((n.to_owned(), v.to_owned())),
         );
@@ -335,6 +351,30 @@ mod tests {
         let all: Vec<_> = Profile::Ultra.switches().map(|(n, _)| *n).collect();
         assert_eq!(all.len(), COMMON.len() + FAST.len() + ULTRA.len());
         assert!(all.contains(&"HYPER30X_THIN") && all.contains(&"HYPER30X_PORT_CBV"));
+    }
+
+    #[test]
+    fn hyper_nvidia_leaves_the_patches_that_read_across_the_bus_out() {
+        let mut written = Vec::new();
+        let applied = apply_with(
+            Some("ultra"),
+            true,
+            |_| false,
+            |n, v| written.push((n.to_owned(), v.to_owned())),
+        );
+        assert_eq!(
+            applied.set.len(),
+            COMMON.len() + FAST.len() + ULTRA.len() - NOT_ON_NVIDIA.len()
+        );
+        assert!(
+            written
+                .iter()
+                .all(|(n, _)| !NOT_ON_NVIDIA.contains(&n.as_str()))
+        );
+        assert!(written.contains(&("HYPER30X_PORT_JOURNAL".to_owned(), "1".to_owned())));
+        // On AMD, all of ultra.
+        let amd = apply_with(Some("ultra"), false, |_| false, |_, _| {});
+        assert!(amd.set.contains(&"HYPER30X_PORT_CONSTANTS"));
     }
 
     #[test]

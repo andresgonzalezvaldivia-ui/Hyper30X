@@ -22,7 +22,7 @@ descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
 Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
 [Empezar](#empezar).
 
-## Estado (2026-11-28, versión 1.0.0)
+## Estado (2026-11-30, versión 1.1.0)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -76,7 +76,8 @@ cargo build --release -p hyper30x
 ```
 
 Abre `target\release\Hyper30X.exe` con doble clic y aparece el **lanzador**,
-en **Big Picture** por defecto:
+en su **ventana de escritorio** por defecto (en español o en inglés: **Config
+→ Idioma**), o en **Big Picture**:
 
 - **Big Picture**: a pantalla completa, para jugar con mando (el primero que
   esté conectado; el teclado y el ratón también valen). Tras la animación de
@@ -85,7 +86,7 @@ en **Big Picture** por defecto:
   elige, **B** (o Esc) vuelve. Al jugar dice «Iniciando juego…» y
   «Entrando…» cuando sale la ventana del juego, que arranca sin consola (su
   registro queda en `ultima-partida.log`, junto a `crashes.log`). Al
-  terminar vuelve al frente con lo que pasó. **Ajustes → Abrir en Big
+  terminar vuelve al frente con lo que pasó. **Config → Abrir en Big
   Picture** elige cómo se abre; `Hyper30X.exe --big-picture` o
   `--escritorio` abre esa cara sin mirar los ajustes.
 
@@ -107,11 +108,33 @@ En la ventana de escritorio:
     libre en el disco del sistema (el driver de la GPU guarda ahí sus shaders)
     y si el juego está preparado con esta versión.
   - **JUGAR**: el juego arranca en su propia consola **Hyper30X** con todo el
-    registro. Al terminar, la consola espera a que pulses Enter.
+    registro. Al terminar, la consola espera a que pulses Enter. Con el
+    contador de FPS (**Config**), arriba a la izquierda salen los FPS, los ms
+    por frame, la GPU, la VRAM, la CPU y la RAM; **F3** lo oculta y lo
+    muestra.
   - **Si el juego se cierra**: el informe (código, qué significa, GPU, memoria,
     ajustes y la última entrada de `crashes.log`) se copia al portapapeles;
     **Copiar informe** lo vuelve a copiar y, tras un cierre de la GPU,
     **Reintentar en modo seguro** lo lanza con el perfil seguro.
+- **Motor**: el emulador que corre el juego ([engines.rs](apps/hyper30x/src/engines.rs)):
+  - **Hyper AMD**: el de Hyper30X (el recomendado con una Radeon).
+  - **Hyper NVIDIA**: el mismo sin los dos parches del renderizador que leen
+    la memoria del juego a través del bus (`HYPER30X_PORT_CONSTANTS` y
+    `_CBV`), que en NVIDIA bajan a 3 FPS según VIctory-NVIDIA (el
+    recomendado con una GeForce; sin probar en una).
+  - **Belobug**: la base tal cual (cd8dfc0, su última versión; su repositorio
+    ya no está en GitHub), con los ajustes de su `scripts/play.ps1`.
+  - **victory-amd** de [eikkapine](https://github.com/eikkapine/victory-amd)
+    (v2026.11.30.7): Radeon RX 6000 o más nueva, con los ajustes que su
+    lanzador elige por la VRAM, la RAM y los hilos (desde 8 GB y 16 GB).
+  - **VIctory-NVIDIA** de [trustno1-coder](https://github.com/trustno1-coder/VIctory-NVIDIA)
+    (v2026.11.30.02): GeForce, DLSS y su generación de frames, menú F1; en
+    una Radeon va sin DLSS.
+
+  Los tres últimos van compilados sin cambios en `motores\<motor>\` (con su
+  licencia GPL-3.0 y dónde está su código, `FUENTE.txt`), arrancan con sus
+  propias teclas y ajustes, y guardan su caché y sus partidas en
+  `motores\<motor>` dentro de las carpetas de Hyper30X, aparte.
 - **Teclas**: como el mando de Xbox. Arriba, el mando dibujado (se ilumina el
   control que miras o cambias); debajo, una fila por control (A, B, X, Y,
   gatillos, parachoques, cruceta, sticks, Vista y Menú) con la tecla o el
@@ -120,9 +143,11 @@ En la ventana de escritorio:
   haz clic con él encima. Clic derecho la devuelve a la de GTA V. Una tecla
   repetida se marca con el control con el que choca. También la sensibilidad
   y la inversión del ratón (el stick derecho).
+- **Config**: el idioma (español o inglés), el contador de FPS, si juega el
+  mando de Xbox (apagado: solo teclado y ratón; `HYPER30X_MANDO=0`), si se
+  abre en Big Picture, y dónde están el archivo de ajustes, la caché y las
+  partidas.
 - **Versiones**: qué trae cada versión.
-- **Ajustes**: si se abre en Big Picture, y dónde están el archivo de
-  ajustes, la caché y las partidas.
 
 El logo de Hyper30X (un hexágono cian-violeta con una H en cursiva y tres
 líneas de velocidad) es el icono del ejecutable y de la ventana; se dibuja
@@ -337,6 +362,16 @@ git conserva el orden de los cambios, sus autores y sus fechas.
   protección sobre cada vista de una página (con Spexivus, joroyt y
   tightfall) y las lecturas en memoria del título de Joshua Odom.
 - **Geckomacabre** y **cxy0072019-sketch**: la lectura de texturas de vuelta.
+- Motores de la pestaña **Motor**, compilados sin cambios de su código y
+  repartidos con su licencia (GPL-3.0) en `motores\`:
+  - **Belobug**, de [Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)
+    (cd8dfc0); como su repositorio ya no está, su código va en la rama
+    `motor/belobug` de este.
+  - **[eikkapine/victory-amd](https://github.com/eikkapine/victory-amd)**
+    (v2026.11.30.7), con los ajustes de su lanzador (`release/VIctory.ps1`).
+  - **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**
+    (v2026.11.30.02), con su propio `play`; la idea de dejar fuera de NVIDIA
+    los parches que leen a través del bus (ffe92c57) es suya.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) se leyó para ver cómo
   se comporta el mismo título en otra capa; no hay código suyo aquí.
 - Desarrollado con [Claude Code](https://claude.com/claude-code).

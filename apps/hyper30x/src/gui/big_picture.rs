@@ -16,6 +16,7 @@ use eframe::egui::{
 };
 
 use super::gamepad::{Pad, Press};
+use super::i18n::{tr, trf};
 use super::theme::{self, ACCENT, BORDER, ERROR, MUTED, OK, SUBTLE, TEXT, WARNING, mix};
 use super::{Launcher, Mode, RESOLUTIONS};
 use crate::profile::Profile;
@@ -270,7 +271,7 @@ impl Launcher {
 
     /// A tile's name, what it is set to, and that line's colour.
     fn tile_text(&self, tile: Tile) -> (&'static str, String, Color32) {
-        match tile {
+        let (name, value, color) = match tile {
             Tile::Play => ("Jugar", String::new(), MUTED),
             Tile::Optimize => {
                 if self.is_recommended() {
@@ -287,7 +288,7 @@ impl Launcher {
             Tile::Resolution => (
                 "Resolución",
                 if self.resolution == "auto" {
-                    format!("Auto: {}", self.effective_resolution())
+                    trf("Auto: {what}", &[("what", &self.effective_resolution())])
                 } else {
                     self.effective_resolution()
                 },
@@ -314,7 +315,8 @@ impl Launcher {
             }
             Tile::Desktop => ("Escritorio", "Ventana normal".to_owned(), MUTED),
             Tile::Quit => ("Salir", "Cerrar Hyper30X".to_owned(), MUTED),
-        }
+        };
+        (tr(name), tr(&value).to_owned(), color)
     }
 
     /// The mouse over `rect` takes the focus there when it moves; a click
@@ -444,8 +446,11 @@ impl Launcher {
         } else {
             "Jugar"
         };
-        let text =
-            painter.layout_no_wrap(label.to_owned(), theme::semibold(25.0 * s), Color32::WHITE);
+        let text = painter.layout_no_wrap(
+            tr(label).to_owned(),
+            theme::semibold(25.0 * s),
+            Color32::WHITE,
+        );
         let icon = 18.0 * s;
         let gap = 14.0 * s;
         let start = r.center().x - (icon + gap + text.size().x) / 2.0;
@@ -525,11 +530,11 @@ impl Launcher {
         painter.text(
             Pos2::new(center.x, below + 46.0 * s),
             Align2::CENTER_CENTER,
-            if entering {
+            tr(if entering {
                 "Entrando…"
             } else {
                 "Iniciando juego…"
-            },
+            }),
             theme::semibold(34.0 * s),
             TEXT,
         );
@@ -559,7 +564,7 @@ impl Launcher {
         painter.text(
             Pos2::new(rect.center().x, rect.bottom() - 56.0 * s),
             Align2::CENTER_CENTER,
-            "La primera partida de una versión nueva tarda más mientras el driver crea los pipelines.",
+            tr("La primera partida de una versión nueva tarda más mientras el driver crea los pipelines."),
             theme::regular(15.0 * s),
             SUBTLE,
         );
@@ -591,9 +596,9 @@ impl Launcher {
         }
         let center = rect.center() - vec2(0.0, 80.0 * s);
         let (title, color) = if crash.is_some() {
-            ("El juego se cerró", ERROR)
+            (tr("El juego se cerró"), ERROR)
         } else {
-            ("El juego terminó", TEXT)
+            (tr("El juego terminó"), TEXT)
         };
         painter.text(
             center,
@@ -659,7 +664,7 @@ impl Launcher {
             painter.text(
                 r.center(),
                 Align2::CENTER_CENTER,
-                *label,
+                tr(label),
                 theme::semibold(19.0 * s),
                 TEXT,
             );
@@ -706,22 +711,22 @@ impl Launcher {
             return (text.clone(), ERROR);
         }
         if self.game.is_some() {
-            return ("El juego está en marcha.".to_owned(), OK);
+            return (tr("El juego está en marcha.").to_owned(), OK);
         }
         if self.preparing_any() {
-            return ("Preparando el juego: unos minutos.".to_owned(), ACCENT);
+            return (tr("Preparando el juego: unos minutos.").to_owned(), ACCENT);
         }
         match &self.title {
             None => (
-                "Elige el exe del juego de Xbox con JUGAR.".to_owned(),
+                tr("Elige el exe del juego de Xbox con JUGAR.").to_owned(),
                 WARNING,
             ),
             Some(Err(why)) => (why.clone(), ERROR),
             Some(Ok(_)) if !self.prepared => (
-                "Sin preparar: la primera partida dará tirones.".to_owned(),
+                tr("Sin preparar: la primera partida dará tirones.").to_owned(),
                 WARNING,
             ),
-            Some(Ok(_)) => ("Listo para jugar.".to_owned(), OK),
+            Some(Ok(_)) => (tr("Listo para jugar.").to_owned(), OK),
         }
     }
 }
@@ -773,11 +778,11 @@ fn top_bar(painter: &egui::Painter, rect: Rect, s: f32, connected: bool) {
     let pad = painter.text(
         Pos2::new(clock.left() - 30.0 * s, y),
         Align2::RIGHT_CENTER,
-        if connected {
+        tr(if connected {
             "Mando conectado"
         } else {
             "Teclado y ratón"
-        },
+        }),
         theme::regular(15.0 * s),
         MUTED,
     );
@@ -830,7 +835,7 @@ fn hints(painter: &egui::Painter, rect: Rect, s: f32, pad: bool, items: &[(&str,
     let mut x = rect.left() + 56.0 * s;
     for (pad_key, keyboard_key, label) in items {
         let key = if pad { *pad_key } else { *keyboard_key };
-        let galley = painter.layout_no_wrap(key.to_owned(), theme::semibold(13.0 * s), TEXT);
+        let galley = painter.layout_no_wrap(tr(key).to_owned(), theme::semibold(13.0 * s), TEXT);
         let width = (galley.size().x + 16.0 * s).max(26.0 * s);
         let cap = Rect::from_min_size(Pos2::new(x, y - 13.0 * s), vec2(width, 26.0 * s));
         let round = if pad && width <= 26.0 * s { 13.0 } else { 5.0 };
@@ -845,7 +850,7 @@ fn hints(painter: &egui::Painter, rect: Rect, s: f32, pad: bool, items: &[(&str,
         let text = painter.text(
             Pos2::new(cap.right() + 10.0 * s, y),
             Align2::LEFT_CENTER,
-            *label,
+            tr(label),
             theme::regular(15.0 * s),
             MUTED,
         );

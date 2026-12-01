@@ -1216,8 +1216,25 @@ mod host {
         captured: bool,
     }
 
+    /// Whether an Xbox controller plugged in plays (`HYPER30X_MANDO`, the
+    /// launcher's Config page): unset or anything but `0`, yes. With `0`
+    /// no XInput pad is asked for, and the keyboard and mouse play through
+    /// the stand-in pad as with none plugged in.
+    pub(super) fn pads_wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| pads_asked(std::env::var_os("HYPER30X_MANDO").as_deref()))
+    }
+
+    /// [`pads_wanted`] for a value of `HYPER30X_MANDO`.
+    pub(super) fn pads_asked(value: Option<&std::ffi::OsStr>) -> bool {
+        value.is_none_or(|v| v.to_string_lossy().trim() != "0")
+    }
+
     impl Source for Host {
         fn pad(&mut self, slot: usize) -> Option<PadState> {
+            if !pads_wanted() {
+                return None;
+            }
             if self.empty_until[slot].is_some_and(|until| Instant::now() < until) {
                 return None;
             }
@@ -1331,6 +1348,9 @@ mod host {
         }
 
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
+            if !pads_wanted() {
+                return;
+            }
             let speeds = XINPUT_VIBRATION {
                 wLeftMotorSpeed: low,
                 wRightMotorSpeed: high,
@@ -1450,6 +1470,16 @@ mod tests {
 
     fn fake() -> (&'static Hub, Arc<Mutex<FakeHost>>) {
         fake_with(false)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_plugged_in_pad_plays_unless_hyper30x_mando_is_0() {
+        use std::ffi::OsStr;
+        assert!(host::pads_asked(None));
+        assert!(host::pads_asked(Some(OsStr::new("1"))));
+        assert!(!host::pads_asked(Some(OsStr::new("0"))));
+        assert!(!host::pads_asked(Some(OsStr::new(" 0 "))));
     }
 
     fn fake_with(one_pad: bool) -> (&'static Hub, Arc<Mutex<FakeHost>>) {

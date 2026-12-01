@@ -48,9 +48,23 @@ pub struct Config {
     pub series_s: Option<bool>,
     /// `[rendimiento].trazado_rayos`: the title's ray-traced indirect light.
     pub ray_tracing: Option<bool>,
-    /// `[lanzador].big_picture`: the launcher opens in Big Picture (full
-    /// screen, for a controller); `None` is the default, yes.
+    /// `[lanzador].abrir_en_big_picture`: the launcher opens in Big Picture
+    /// (full screen, for a controller); `None` is the default, no: the
+    /// desktop window. (The `big_picture` key of 1.0 and before, which the
+    /// launcher wrote as yes for everyone, is read and left out.)
     pub big_picture: Option<bool>,
+    /// `[lanzador].idioma`: the launcher's language, `es` or `en`; `None`
+    /// is the system's.
+    pub language: Option<String>,
+    /// `[lanzador].motor`: the engine the game runs on (`crate::engines`);
+    /// `None` is the one for the PC's card.
+    pub engine: Option<String>,
+    /// `[pantalla].contador_fps`: the FPS counter on the picture from the
+    /// start (F3 in the game hides and shows it); `None` is the default, yes.
+    pub fps_counter: Option<bool>,
+    /// `[mando].usar`: an Xbox controller plugged in plays (the keyboard and
+    /// mouse always do); `None` is the default, yes.
+    pub controller: Option<bool>,
     /// `[pantalla].desenfoque_movimiento`: the title's motion blur, which the
     /// launcher writes into the title's own settings before it starts;
     /// `None` is the default, off (at the frame rates of a PC it smears).
@@ -74,6 +88,10 @@ pub struct Settings {
     pub ray_tracing: bool,
     pub big_picture: bool,
     pub motion_blur: bool,
+    pub language: String,
+    pub engine: String,
+    pub fps_counter: bool,
+    pub controller: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -91,12 +109,22 @@ struct FileConfig {
     display: FileDisplay,
     #[serde(default, rename = "lanzador")]
     launcher: FileLauncher,
+    #[serde(default, rename = "mando")]
+    controller: FileController,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileLauncher {
+    /// 1.0's key, written as yes for everyone: read and left out.
+    #[serde(rename = "big_picture")]
+    _old_big_picture: Option<bool>,
+    #[serde(rename = "abrir_en_big_picture")]
     big_picture: Option<bool>,
+    #[serde(rename = "idioma")]
+    language: Option<String>,
+    #[serde(rename = "motor")]
+    engine: Option<String>,
     #[serde(default, rename = "cerrar_al_jugar")]
     close_while_playing: Vec<String>,
 }
@@ -110,6 +138,14 @@ struct FileDisplay {
     resolution: Option<String>,
     #[serde(rename = "desenfoque_movimiento")]
     motion_blur: Option<bool>,
+    #[serde(rename = "contador_fps")]
+    fps_counter: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileController {
+    usar: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -200,6 +236,10 @@ impl Config {
         cfg.ray_tracing = parsed.performance.ray_tracing;
         cfg.resolution = parsed.display.resolution;
         cfg.big_picture = parsed.launcher.big_picture;
+        cfg.language = parsed.launcher.language;
+        cfg.engine = parsed.launcher.engine;
+        cfg.fps_counter = parsed.display.fps_counter;
+        cfg.controller = parsed.controller.usar;
         cfg.motion_blur = parsed.display.motion_blur;
         cfg.close_while_playing = parsed.launcher.close_while_playing;
         Ok(cfg)
@@ -251,6 +291,10 @@ impl Config {
             series_s: None,
             ray_tracing: None,
             big_picture: None,
+            language: None,
+            engine: None,
+            fps_counter: None,
+            controller: None,
             motion_blur: None,
             close_while_playing: Vec::new(),
         })
@@ -370,8 +414,19 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
         "desenfoque_movimiento".into(),
         Value::Boolean(settings.motion_blur),
     );
+    display.insert("contador_fps".into(), Value::Boolean(settings.fps_counter));
     table.insert("pantalla".into(), Value::Table(display));
-    launcher_table(&mut table).insert("big_picture".into(), Value::Boolean(settings.big_picture));
+    let mut controller = Table::new();
+    controller.insert("usar".into(), Value::Boolean(settings.controller));
+    table.insert("mando".into(), Value::Table(controller));
+    let launcher = launcher_table(&mut table);
+    launcher.remove("big_picture");
+    launcher.insert(
+        "abrir_en_big_picture".into(),
+        Value::Boolean(settings.big_picture),
+    );
+    launcher.insert("idioma".into(), Value::String(settings.language.clone()));
+    launcher.insert("motor".into(), Value::String(settings.engine.clone()));
     let keys: Table = settings
         .keys
         .iter()
@@ -486,8 +541,48 @@ mod tests {
             ),
             (Some(false), Some(false), Some(false))
         );
-        assert_eq!(parsed.launcher.big_picture, Some(true));
+        assert_eq!(parsed.launcher.big_picture, Some(false));
+        assert_eq!(parsed.launcher.language.as_deref(), Some("es"));
+        assert_eq!(parsed.launcher.engine.as_deref(), Some("hyper-amd"));
         assert_eq!(parsed.display.motion_blur, Some(false));
+        assert_eq!(parsed.display.fps_counter, Some(true));
+        assert_eq!(parsed.controller.usar, Some(true));
+    }
+
+    /// 1.0 wrote `big_picture = true` for everyone: it parses, and the
+    /// launcher opens in its desktop window all the same.
+    #[test]
+    fn the_old_big_picture_key_is_left_out() {
+        let parsed: FileConfig = toml::from_str("[lanzador]\nbig_picture = true\n").unwrap();
+        assert_eq!(parsed.launcher.big_picture, None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hyper30x.toml");
+        std::fs::write(&path, "[lanzador]\nbig_picture = true\n").unwrap();
+        save_settings(&path, &settings_for_tests()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("big_picture = true"), "{text}");
+        let parsed: FileConfig = toml::from_str(&text).unwrap();
+        assert_eq!(parsed.launcher.big_picture, Some(false));
+    }
+
+    fn settings_for_tests() -> Settings {
+        Settings {
+            profile: Some("ultra".into()),
+            keys: BTreeMap::new(),
+            mouse_sensitivity: 1.0,
+            invert_y: false,
+            fullscreen: true,
+            resolution: "auto".into(),
+            unlocked_fps: false,
+            series_s: false,
+            ray_tracing: false,
+            big_picture: false,
+            motion_blur: false,
+            language: "es".into(),
+            engine: "hyper-amd".into(),
+            fps_counter: true,
+            controller: true,
+        }
     }
 
     #[test]
@@ -507,6 +602,10 @@ mod tests {
             ray_tracing: true,
             big_picture: false,
             motion_blur: true,
+            language: "en".into(),
+            engine: "belobug".into(),
+            fps_counter: false,
+            controller: false,
         };
         save_settings(&path, &settings).unwrap();
         let parsed: FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -529,6 +628,15 @@ mod tests {
         assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
         assert_eq!(parsed.launcher.big_picture, Some(false));
         assert_eq!(parsed.display.motion_blur, Some(true));
+        assert_eq!(
+            (
+                parsed.launcher.language.as_deref(),
+                parsed.launcher.engine.as_deref(),
+                parsed.display.fps_counter,
+                parsed.controller.usar
+            ),
+            (Some("en"), Some("belobug"), Some(false), Some(false))
+        );
         // A missing file is made, folder and all.
         let fresh = dir.path().join("nuevo").join("hyper30x.toml");
         save_settings(&fresh, &settings).unwrap();
@@ -548,17 +656,8 @@ mod tests {
         assert_eq!(read(&path).launcher.close_while_playing, programs);
         // The launcher's own save keeps them, and they keep its settings.
         let settings = Settings {
-            profile: Some("ultra".into()),
-            keys: BTreeMap::new(),
-            mouse_sensitivity: 1.0,
-            invert_y: false,
-            fullscreen: true,
-            resolution: "auto".into(),
-            unlocked_fps: false,
-            series_s: false,
-            ray_tracing: false,
             big_picture: true,
-            motion_blur: false,
+            ..settings_for_tests()
         };
         save_settings(&path, &settings).unwrap();
         let parsed = read(&path);
