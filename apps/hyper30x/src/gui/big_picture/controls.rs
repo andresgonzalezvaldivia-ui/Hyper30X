@@ -6,8 +6,9 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, Stro
 
 use super::super::gamepad::Press;
 use super::super::i18n::tr;
-use super::super::theme::{self, MUTED, TEXT};
-use super::{Launcher, accent_of, clock, hints, nav};
+use super::super::theme::{self, BORDER, MUTED, TEXT};
+use super::motion::Spot;
+use super::{Launcher, accent_of, clock, hints, nav, page_time};
 
 impl Launcher {
     /// Controles y teclas, the whole window.
@@ -102,9 +103,15 @@ impl Launcher {
             button,
             CornerRadius::same(4),
             Color32::from_rgb(0x1E, 0x20, 0x24),
-            Stroke::new((0.0046 * h).max(2.0), accent),
+            Stroke::new(1.0_f32, BORDER),
             StrokeKind::Outside,
         );
+        // The page's one thing: it always has the focus.
+        let spot = Spot {
+            rect: button,
+            round: 4.0,
+        };
+        self.big.aim(spot, page_time(ui));
         painter.text(
             button.center(),
             Align2::CENTER_CENTER,

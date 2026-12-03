@@ -14,17 +14,16 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2,
-    vec2,
-};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Vec2, pos2, vec2};
 
 use super::super::gamepad::{Battery, Press};
 use super::super::i18n::{tr, trf};
+use super::super::sounds::Sound;
 use super::super::theme::{self, ACCENT, MUTED, OK, TEXT, WARNING, mix};
 use super::icons::{self, Icon};
+use super::motion::{self, Spot};
 use super::nav::{self, HomeCounts, HomeFocus, Zone};
-use super::{Ask, Launcher, Screen, accent_of, art, clock, dialog};
+use super::{Ask, Launcher, Screen, accent_of, art, clock, dialog, page_time};
 use crate::title::XboxTitle;
 
 /// The games the row shows, the last played first.
@@ -71,7 +70,7 @@ struct Shown {
 
 impl Launcher {
     /// What the manifest of the library's game `title_id` says, read once.
-    fn title_of(&mut self, title_id: u32, exe: &std::path::Path) -> Option<XboxTitle> {
+    pub(super) fn title_of(&mut self, title_id: u32, exe: &std::path::Path) -> Option<XboxTitle> {
         if let Some(known) = self.big.titles.get(&title_id) {
             return known.clone();
         }
@@ -180,21 +179,47 @@ impl Launcher {
         }
     }
 
-    /// Preparar on the home: the game chosen, unless it is ready.
-    pub(super) fn prepare_from_home(&mut self) {
-        let Some(title_id) = self.current_title_id() else {
-            self.tell("Elige un juego primero.", true);
+    /// Prepares the library's game `title_id`, making it the one chosen,
+    /// with its terminal over the page; while it is prepared, shows the
+    /// terminal again. Not while a game runs or another preparation does
+    /// (and it says so), and not when it is ready unless `again`.
+    pub(super) fn prepare_title(&mut self, title_id: u32, again: bool) {
+        if self.preparing_any() {
+            if self.preparing_title() == Some(title_id) {
+                self.show_terminal(title_id);
+            } else {
+                self.tell(
+                    "Ya se está preparando un juego: espera a que termine.",
+                    false,
+                );
+            }
             return;
-        };
-        if self
-            .consola
-            .is_prepared(title_id, &crate::system::build_id())
+        }
+        if self.game.is_some() {
+            self.tell("Cierra el juego para prepararlo.", true);
+            return;
+        }
+        if !again
+            && self
+                .consola
+                .is_prepared(title_id, &crate::system::build_id())
         {
             self.tell("Ya está preparado.", false);
             return;
         }
-        if self.game.is_none() && !self.preparing_any() {
+        if self.select_game(title_id) {
             self.prepare(true);
+            if self.preparing.is_some() {
+                self.start_terminal(title_id);
+            }
+        }
+    }
+
+    /// Preparar for the game chosen: the home's card, Ajustes' line.
+    pub(super) fn prepare_chosen(&mut self) {
+        match self.current_title_id() {
+            Some(title_id) => self.prepare_title(title_id, false),
+            None => self.tell("Elige un juego primero.", true),
         }
     }
 
@@ -207,7 +232,7 @@ impl Launcher {
             },
             Zone::Row => {
                 if let Some(&title_id) = games.get(focus.row) {
-                    self.play_from_home(title_id);
+                    self.choose_game(title_id);
                 }
             }
             Zone::Cards => match CARDS[focus.card] {
@@ -216,7 +241,7 @@ impl Launcher {
                     self.big.settings.personalize();
                     self.big.open(Screen::Settings);
                 }
-                Card::Prepare => self.prepare_from_home(),
+                Card::Prepare => self.prepare_chosen(),
                 Card::Controls => self.big.open(Screen::Controls),
             },
         }
@@ -256,11 +281,21 @@ impl Launcher {
             Zone::Row => games.get(self.big.home.row),
             _ => games.first(),
         };
-        self.paint_backdrop(ui, rect, focused_game);
+        self.paint_backdrop(ui, rect, focused_game.map(|g| g.title_id));
         let h = rect.height();
         let w = rect.width();
         let margin = 0.052 * w;
         let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
+        // A round thing's frame: a circle a little out from it, where the
+        // ring was drawn before.
+        let circle = |center: Pos2, radius: f32| {
+            let r = radius + ring * 1.1;
+            Spot {
+                rect: Rect::from_center_size(center, Vec2::splat(2.0 * r)),
+                round: r,
+            }
+        };
         // The top bar.
         let cy = rect.top() + 0.1 * h;
         let avatar = Rect::from_center_size(
@@ -273,11 +308,8 @@ impl Launcher {
         self.paint_avatar(ui.painter(), avatar, accent);
         let focus = self.big.home;
         if focus.zone == Zone::Top && focus.top == 0 {
-            ui.painter().circle_stroke(
-                avatar.center(),
-                avatar.width() / 2.0 + ring * 1.6,
-                Stroke::new(ring, accent),
-            );
+            self.big
+                .aim(circle(avatar.center(), avatar.width() / 2.0), now);
         }
         let name_x = avatar.right() + 0.012 * w;
         ui.painter().text(
@@ -313,8 +345,7 @@ impl Launcher {
             );
             let focus = self.big.home;
             if focus.zone == Zone::Top && focus.top == i + 1 {
-                ui.painter()
-                    .circle_stroke(center, radius + ring * 1.6, Stroke::new(ring, accent));
+                self.big.aim(circle(center, radius), now);
             }
         }
         let time = ui.painter().text(
@@ -383,21 +414,28 @@ impl Launcher {
             if self.home_spot(ui, tile, (Zone::Row, i), quiet) {
                 chosen = Some(self.big.home);
             }
+            let focus = self.big.home;
+            let focused = focus.zone == Zone::Row && focus.row == i;
+            let (drawn, _) = self.big.lifted(
+                ui.ctx(),
+                Id::new(("inicio-crece", 1u8, i)),
+                tile,
+                focused,
+                now,
+            );
             self.paint_tile(
                 ui.painter(),
-                tile,
+                drawn,
                 game,
                 i == 0,
                 running == Some(game.title_id),
             );
-            let focus = self.big.home;
-            if focus.zone == Zone::Row && focus.row == i {
-                ui.painter().rect_stroke(
-                    tile.expand(ring * 0.5),
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+            if focused {
+                let spot = Spot {
+                    rect: motion::grown(tile, 1.0).expand(ring * 0.5),
+                    round: 4.0,
+                };
+                self.big.aim(spot, now);
             }
         }
         // The cards.
@@ -413,15 +451,18 @@ impl Launcher {
             if self.home_spot(ui, r, (Zone::Cards, i), quiet) {
                 chosen = Some(self.big.home);
             }
-            self.paint_card(ui.painter(), r, card, h);
             let focus = self.big.home;
-            if focus.zone == Zone::Cards && focus.card == i {
-                ui.painter().rect_stroke(
-                    r.expand(ring * 0.5),
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+            let focused = focus.zone == Zone::Cards && focus.card == i;
+            let (drawn, _) =
+                self.big
+                    .lifted(ui.ctx(), Id::new(("inicio-crece", 2u8, i)), r, focused, now);
+            self.paint_card(ui.painter(), drawn, card, h);
+            if focused {
+                let spot = Spot {
+                    rect: motion::grown(r, 1.0).expand(ring * 0.5),
+                    round: 4.0,
+                };
+                self.big.aim(spot, now);
             }
         }
         if let Some(focus) = chosen {
@@ -444,13 +485,17 @@ impl Launcher {
                 Zone::Cards => focus.card = at.1,
             }
         }
-        response.clicked() && !quiet
+        let clicked = response.clicked() && !quiet;
+        if clicked {
+            self.big.pressed_at = Some(page_time(ui));
+            self.big.frame_sound.get_or_insert(Sound::Choose);
+        }
+        clicked
     }
 
     /// The background: the focused game's picture (or the player's choice),
     /// fading from the one before, and two dark layers lower down.
-    fn paint_backdrop(&mut self, ui: &mut egui::Ui, rect: Rect, game: Option<&Shown>) {
-        let id = game.map(|g| g.title_id);
+    pub(super) fn paint_backdrop(&mut self, ui: &mut egui::Ui, rect: Rect, id: Option<u32>) {
         let backdrop = &mut self.big.backdrop;
         if backdrop.now != id {
             backdrop.before = backdrop.now;
@@ -708,20 +753,23 @@ impl Launcher {
                 cover(painter, r, &texture, 0.55);
             }
             let (state, color) = if self.preparing_any() {
-                ("Preparando…", ACCENT)
+                let percent = self
+                    .current_title_id()
+                    .and_then(|id| self.preparing_percent(id));
+                let state = match percent {
+                    Some(p) => trf("Preparando… {p} %", &[("p", &p)]),
+                    None => tr("Preparando…").to_owned(),
+                };
+                (state, ACCENT)
             } else if self
                 .current_title_id()
                 .is_some_and(|id| self.consola.is_prepared(id, &crate::system::build_id()))
             {
-                ("Listo", OK)
+                (tr("Listo").to_owned(), OK)
             } else {
-                ("Sin preparar", WARNING)
+                (tr("Sin preparar").to_owned(), WARNING)
             };
-            let text = painter.layout_no_wrap(
-                tr(state).to_owned(),
-                theme::semibold(0.018 * h),
-                Color32::WHITE,
-            );
+            let text = painter.layout_no_wrap(state, theme::semibold(0.018 * h), Color32::WHITE);
             let pill = Rect::from_min_size(
                 r.min + vec2(0.012 * h, 0.012 * h),
                 text.size() + vec2(0.016 * h, 0.006 * h),

@@ -17,6 +17,7 @@ use hyper30x_shader::{
 };
 use hyper30x_shader::{io, resource};
 
+use crate::progress::{self, Step};
 use crate::shader::{MAX_FILE, Source, scan::FileScan, sources};
 
 #[derive(Default)]
@@ -436,8 +437,8 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>, list: Option<PathBuf
                             match hyper30x_hle::modules::d3d12x::precompile(&bytes) {
                                 Ok(_) => {
                                     let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                                    if n.is_multiple_of(1000) {
-                                        println!("{n} shaders in the cache, {:.0} s", started.elapsed().as_secs_f64());
+                                    if n.is_multiple_of(200) {
+                                        println!("{}", progress::line(Step::Shaders { done: n }));
                                     }
                                 }
                                 Err(why) => {

@@ -22,7 +22,7 @@ descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
 Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
 [Empezar](#empezar).
 
-## Estado (2026-12-01, versión 1.2.0)
+## Estado (2026-12-02, versión 1.3.0 Gold Edition)
 
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
@@ -160,7 +160,27 @@ desde [logo.rs](apps/hyper30x/src/logo.rs).
   Buscar y Ajustes), la hora y la batería del mando; en medio la fila de
   juegos, el último jugado primero, con el arte del elegido de fondo; debajo
   **Añadir juego**, **Personalizar inicio**, **Preparar** el juego y
-  **Controles y teclas**. **A** en un juego lo juega.
+  **Controles y teclas**. **A** en un juego abre su página.
+- **La página del juego**: su nombre y quién lo publica, su arte y tres
+  tarjetas: **Tus números** (el tiempo jugado, las sesiones, la más larga y
+  los hitos), **Tus capturas** (las cuatro últimas) y **Listo para jugar**
+  (si está preparado con esta versión, el motor, el rendimiento y la
+  consola). Debajo, **JUGAR**, **Preparar**, los **Logros** y las
+  **Capturas** de ese juego, **Controles**, **Ajustes** (en Juego) y
+  **Detalles** (su carpeta, su ID, cuándo se añadió y se jugó por última
+  vez, abrir la carpeta y quitarlo de la lista). Las tarjetas también se
+  eligen: abren sus Logros, sus Capturas y los Ajustes de Juego. Con
+  **Ajustes → General → Al elegir un juego** en *Jugar directo*, **A** en
+  un juego lo juega, como antes.
+- **Preparar** (en la página del juego, en la tarjeta de Inicio o en las
+  opciones de Mis juegos) abre encima una terminal con lo que va escribiendo
+  la preparación (`preparacion.log`, en la carpeta de datos), una barra que
+  corre mientras se traducen los shaders y se llena con los pipelines, el
+  paso (1 de 2 o 2 de 2) y el tiempo. **B** la esconde y la preparación
+  sigue: el botón Preparar y la tarjeta muestran el porcentaje, y **A** la
+  vuelve a abrir. Al terminar se queda en verde, o con la última línea en
+  rojo y el código del error, hasta que se cierra con **A** o **B**. Si
+  prepara otra ventana de Hyper30X, el panel lo dice sin líneas.
 - **La guía**: el botón central del mando, **F1** o, jugando, **Vista +
   Menú** mantenidos (el juego ve esos dos botones mientras los mantienes;
   cada manera se enciende o se cambia en Ajustes → Mando). Es un
@@ -186,14 +206,22 @@ desde [logo.rs](apps/hyper30x/src/logo.rs).
   muestra y las borra (a la papelera).
 - **Avisos**, arriba a la derecha: hitos, capturas, el mando conectado o
   desconectado y la batería baja.
-- **Ajustes**, por categorías: General, Juego (motor, rendimiento,
-  resolución, Series S, preparar...), Pantalla, Mando (la guía y sus teclas),
-  Perfil, Personalización, Almacenamiento (la caché por tipo, y vaciarla) y
-  Sistema.
+- **Sonidos**: al moverte, elegir, volver, abrir y cerrar la guía y jugar,
+  y con los avisos, los hitos, las capturas, la preparación terminada y los
+  errores, también con la guía y los avisos encima del juego. Son de Kenney
+  (CC0, ver [Créditos](#créditos)) y van en `sonidos\` junto al exe; sin
+  esa carpeta, o sin salida de audio, no suena nada. **Ajustes → Sonido**
+  los apaga y cambia su volumen (al 70 % de inicio).
+- **Ajustes**, por categorías: General (el idioma, abrir en Big Picture,
+  qué hace **A** sobre un juego...), Juego (motor, rendimiento, resolución,
+  Series S, preparar...), Pantalla, Mando (la guía y sus teclas), Perfil,
+  Personalización, Almacenamiento (la caché por tipo, y vaciarla), Sistema
+  (la versión, con su nombre en dorado) y Sonido (los sonidos de la
+  interfaz y su volumen, de 10 en 10 con izquierda y derecha).
 - Lo de Big Picture se guarda en `consola.toml`, en la carpeta de datos: el
-  perfil, los juegos y su tiempo jugado, los hitos y las últimas 200
-  sesiones. Si no se puede leer, queda como `consola.toml.roto` y se empieza
-  otro.
+  perfil, los juegos y su tiempo jugado, los hitos, las últimas 200
+  sesiones, los sonidos y qué hace **A** sobre un juego. Si no se puede
+  leer, queda como `consola.toml.roto` y se empieza otro.
 
 **Game Bar de Windows**: Windows abre su Game Bar con el botón central del
 mando. Para que abra la guía de Hyper30X, apaga en Configuración → Juegos →
@@ -428,6 +456,10 @@ git conserva el orden de los cambios, sus autores y sus fechas.
   - **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**
     (v2026.11.30.02), con su propio `play`; la idea de dejar fuera de NVIDIA
     los parches que leen a través del bus (ffe92c57) es suya.
+- Los sonidos de Big Picture, en la carpeta `sonidos\` junto al exe: los de
+  *[Interface Sounds](https://kenney.nl/assets/interface-sounds)*, de
+  [Kenney](https://www.kenney.nl) (CC0, dominio público); `sonidos\LICENCIA.txt`
+  dice de qué archivo del pack sale cada uno.
 - **[XCL](https://github.com/ivall/xcl)** (GPL-2.0-only) se leyó para ver cómo
   se comporta el mismo título en otra capa; no hay código suyo aquí.
 - Desarrollado con [Claude Code](https://claude.com/claude-code).

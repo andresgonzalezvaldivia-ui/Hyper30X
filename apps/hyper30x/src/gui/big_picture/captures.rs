@@ -6,15 +6,14 @@
 use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Vec2, pos2, vec2};
 
 use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
 use super::super::theme::{self, MUTED, TEXT};
 use super::icons::{self, Icon};
-use super::{Ask, Launcher, accent_of, art, clock, dialog, hints, nav};
+use super::motion::Spot;
+use super::{Ask, Launcher, art, clock, dialog, hints, nav, page_time};
 use crate::consola::when;
 use crate::screenshot::{self, Capture};
 
@@ -44,6 +43,15 @@ impl CapturesState {
     /// The captures are read again next time.
     pub(super) fn forget(&mut self) {
         self.list = None;
+    }
+
+    /// Only the captures in the game's folder `folder`, read anew.
+    pub(super) fn show_game(&mut self, folder: String) {
+        *self = CapturesState {
+            game: Some(folder),
+            oldest_first: self.oldest_first,
+            ..CapturesState::default()
+        };
     }
 }
 
@@ -160,11 +168,11 @@ impl Launcher {
                 press => state.at = nav::grid_move(state.at, press, shown.len(), COLUMNS),
             }
         }
-        let accent = accent_of(&self.consola);
         let h = rect.height();
         let w = rect.width();
         let margin = 0.042 * w;
         let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
         let painter = ui.painter().clone();
         painter.text(
             Pos2::new(rect.left() + margin, rect.top() + 0.045 * h),
@@ -180,6 +188,8 @@ impl Launcher {
             theme::semibold(0.024 * h),
             TEXT,
         );
+        // Where the page's frame goes, once the page is drawn.
+        let mut frame = None;
         // The left side.
         let state = &self.big.captures;
         let lines = [
@@ -209,12 +219,10 @@ impl Launcher {
                 Color32::from_rgb(0x1E, 0x20, 0x24),
             );
             if state.in_filters && state.filter_line == i {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+                frame = Some(Spot {
+                    rect: r,
+                    round: 4.0,
+                });
             }
             if i == 2 {
                 icons::paint(
@@ -294,12 +302,10 @@ impl Launcher {
                 );
             }
             if !in_filters && i == at {
-                painter.rect_stroke(
-                    r.expand(ring * 0.5),
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+                frame = Some(Spot {
+                    rect: r.expand(ring * 0.5),
+                    round: 4.0,
+                });
             }
             let local = when::local(
                 capture
@@ -320,6 +326,12 @@ impl Launcher {
                 theme::regular(0.016 * h),
                 MUTED,
             );
+        }
+        // Not under a capture shown over the whole screen.
+        if let Some(spot) = frame
+            && self.big.captures.viewing.is_none()
+        {
+            self.big.aim(spot, now);
         }
         // One over the whole screen.
         if let Some(i) = self.big.captures.viewing

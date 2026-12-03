@@ -2,10 +2,12 @@
 # puts what a player needs in dist\Hyper30X-<version>\ and zips it into
 # dist\Hyper30X-<version>.zip: Hyper30X.exe, its copy Hyper30X Setup.exe
 # (the same program: by that name it opens the setup), LEEME.txt, README.md,
-# LICENSE, hyper30x.example.toml, docs\ and, under motores\, the engines of
-# other authors the Motor page offers (built from their source beside the
-# repository, in -Engines: src\<id> and target\<id>\release\victory.exe),
-# each with its licence and where its source is. dist\ is not committed.
+# LICENSE, hyper30x.example.toml, docs\, sonidos\ (Big Picture's sounds,
+# from -Engines\sonidos, with their LICENCIA.txt) and, under motores\, the
+# engines of other authors the Motor page offers (built from their source
+# beside the repository, in -Engines: src\<id> and
+# target\<id>\release\victory.exe), each with its licence and where its
+# source is. dist\ is not committed.
 param([switch] $NoBuild, [string] $Engines = 'D:\Hyper30X-motores')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -55,6 +57,14 @@ Código fuente: $($e.Source)
 Versión: $(if ($tag) { "$tag, " })commit $commit
 Licencia: GPL-3.0 (LICENSE, al lado).
 "@
+}
+# Big Picture's sounds (Kenney's Interface Sounds, CC0), played from
+# sonidos\ beside the exe; they live outside the repository, like the engines.
+if (Test-Path "$Engines\sonidos") {
+    New-Item -ItemType Directory -Force "$out\sonidos" | Out-Null
+    Copy-Item "$Engines\sonidos\*" "$out\sonidos"
+} else {
+    Write-Warning "no sounds in $Engines\sonidos: Big Picture will be silent"
 }
 $readme = @"
 Hyper30X ${version}: títulos de Xbox Series en Windows, optimizado para AMD

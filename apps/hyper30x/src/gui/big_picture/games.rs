@@ -10,9 +10,11 @@ use eframe::egui::{
 
 use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
+use super::super::sounds::Sound;
 use super::super::theme::{self, MUTED, OK, TEXT, WARNING};
 use super::icons::{self, Icon};
-use super::{Ask, Launcher, accent_of, clock, dialog, hints, nav};
+use super::motion::{self, Spot};
+use super::{Ask, Launcher, clock, dialog, hints, nav, page_time};
 use crate::consola::when;
 
 /// The menu on the left.
@@ -71,7 +73,7 @@ impl Launcher {
     }
 
     /// Asks before taking `title_id` off the list.
-    fn ask_remove(&mut self, title_id: u32) {
+    pub(super) fn ask_remove(&mut self, title_id: u32) {
         let name = self
             .consola
             .game(title_id)
@@ -91,11 +93,7 @@ impl Launcher {
     fn game_option(&mut self, title_id: u32, option: usize) {
         match option {
             0 => self.play_from_home(title_id),
-            1 => {
-                if self.select_game(title_id) {
-                    self.prepare_from_home();
-                }
-            }
+            1 => self.prepare_title(title_id, false),
             _ => self.ask_remove(title_id),
         }
     }
@@ -112,9 +110,14 @@ impl Launcher {
             match press {
                 Press::Up => g.options = Some((title_id, at.saturating_sub(1))),
                 Press::Down => g.options = Some((title_id, (at + 1).min(OPTIONS.len() - 1))),
-                Press::Back | Press::Menu => g.options = None,
+                Press::Back | Press::Menu => {
+                    g.options = None;
+                    // Back on the page: its frame shows anew.
+                    self.big.ring.reset();
+                }
                 Press::Accept => {
                     g.options = None;
+                    self.big.ring.reset();
                     self.game_option(title_id, at);
                 }
                 _ => {}
@@ -173,12 +176,15 @@ impl Launcher {
                 Press::Left if g.at.is_multiple_of(COLUMNS) => g.in_menu = true,
                 Press::Accept => {
                     if let Some(&title_id) = ids.get(g.at) {
-                        self.play_from_home(title_id);
+                        self.choose_game(title_id);
                     }
                 }
                 Press::Menu => {
                     if let Some(&title_id) = ids.get(g.at) {
                         g.options = Some((title_id, 0));
+                        // The options are a surface of their own: the
+                        // frame shows there anew.
+                        self.big.ring.reset();
                     }
                 }
                 press => g.at = nav::grid_move(g.at, press, ids.len(), COLUMNS),
@@ -218,7 +224,7 @@ impl Launcher {
             self.games_press(press, &ids);
         }
         let ids = self.games_in_order();
-        let accent = accent_of(&self.consola);
+        let now = page_time(ui);
         let h = rect.height();
         let w = rect.width();
         let margin = 0.042 * w;
@@ -253,6 +259,7 @@ impl Launcher {
             if response.clicked() && !quiet {
                 self.big.games.menu = i;
                 self.big.games.in_menu = true;
+                self.big.frame_sound.get_or_insert(Sound::Choose);
                 self.games_press(Press::Accept, &ids);
             }
             let selected = self.big.games.tab == tab;
@@ -263,12 +270,16 @@ impl Launcher {
                     Color32::from_rgb(0x2C, 0x2F, 0x36),
                 );
             }
-            if self.big.games.in_menu && self.big.games.menu == i {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
+            if self.big.games.in_menu
+                && self.big.games.menu == i
+                && self.big.games.options.is_none()
+            {
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
                 );
             }
             let color = if selected { TEXT } else { MUTED };
@@ -298,9 +309,9 @@ impl Launcher {
             Pos2::new(rect.right() - margin, rect.bottom() - 0.09 * h),
         );
         match self.big.games.tab {
-            Tab::Games => self.paint_grid(ui, area, h, &ids, accent, ring, quiet),
-            Tab::History => self.paint_history(&painter, area, h, accent, ring),
-            Tab::Manage => self.paint_manage(&painter, area, h, &ids, accent, ring),
+            Tab::Games => self.paint_grid(ui, area, h, &ids, ring, quiet),
+            Tab::History => self.paint_history(&painter, area, h),
+            Tab::Manage => self.paint_manage(&painter, area, h, &ids),
             Tab::Add => {
                 painter.text(
                     area.center_top() + vec2(0.0, 0.12 * h),
@@ -312,7 +323,7 @@ impl Launcher {
             }
         }
         if let Some((title_id, at)) = self.big.games.options {
-            self.paint_options(&painter, rect, h, title_id, at, accent);
+            self.paint_options(&painter, rect, h, title_id, at);
         }
         let mut keys = vec![("A", "Enter", "Elegir"), ("B", "Esc", "Volver")];
         if self.big.games.tab == Tab::Games && !ids.is_empty() {
@@ -330,11 +341,11 @@ impl Launcher {
         area: Rect,
         h: f32,
         ids: &[u32],
-        accent: Color32,
         ring: f32,
         quiet: bool,
     ) {
         let painter = ui.painter().clone();
+        let now = page_time(ui);
         let order = match self.big.games.sort {
             Sort::Recent => "Ordenar: recientes",
             Sort::Name => "Ordenar: A-Z",
@@ -390,16 +401,25 @@ impl Launcher {
                 self.big.games.in_menu = false;
             }
             if response.clicked() && !quiet {
-                self.play_from_home(title_id);
+                self.big.pressed_at = Some(now);
+                self.big.frame_sound.get_or_insert(Sound::Choose);
+                self.choose_game(title_id);
             }
-            self.paint_game_tile(&painter, tile, title_id);
-            if !self.big.games.in_menu && i == at {
-                painter.rect_stroke(
-                    tile.expand(ring * 0.5),
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+            let focused = !self.big.games.in_menu && i == at && self.big.games.options.is_none();
+            let (drawn, _) = self.big.lifted(
+                ui.ctx(),
+                Id::new(("juegos-crece", title_id)),
+                tile,
+                focused,
+                now,
+            );
+            self.paint_game_tile(&painter, drawn, title_id);
+            if focused {
+                let spot = Spot {
+                    rect: motion::grown(tile, 1.0).expand(ring * 0.5),
+                    round: 4.0,
+                };
+                self.big.aim(spot, now);
             }
             if let Some(game) = self.consola.game(title_id) {
                 painter.text(
@@ -426,14 +446,7 @@ impl Launcher {
     }
 
     /// The last sessions, the newest first.
-    fn paint_history(
-        &mut self,
-        painter: &egui::Painter,
-        area: Rect,
-        h: f32,
-        accent: Color32,
-        ring: f32,
-    ) {
+    fn paint_history(&mut self, painter: &egui::Painter, area: Rect, h: f32) {
         painter.text(
             area.left_top(),
             Align2::LEFT_TOP,
@@ -459,56 +472,40 @@ impl Launcher {
             return;
         }
         let today = when::now();
-        self.paint_lines(
-            painter,
-            area,
-            h,
-            accent,
-            ring,
-            sessions.len(),
-            |me, painter, i, r| {
-                let (title_id, inicio, segundos) = sessions[i];
-                let logo = Rect::from_min_size(
-                    r.min + vec2(0.008 * h, 0.008 * h),
-                    Vec2::splat(r.height() - 0.016 * h),
-                );
-                me.paint_game_tile(painter, logo, title_id);
-                let name = me
-                    .consola
-                    .game(title_id)
-                    .map_or_else(|| format!("{title_id:08X}"), |g| g.nombre.clone());
-                painter.text(
-                    Pos2::new(logo.right() + 0.014 * h, r.center().y),
-                    Align2::LEFT_BOTTOM,
-                    name,
-                    theme::regular(0.02 * h),
-                    TEXT,
-                );
-                painter.text(
-                    Pos2::new(logo.right() + 0.014 * h, r.center().y + 0.002 * h),
-                    Align2::LEFT_TOP,
-                    format!(
-                        "{} · {}",
-                        when::day_label(when::local(inicio), today),
-                        when::duration_label(segundos)
-                    ),
-                    theme::regular(0.016 * h),
-                    MUTED,
-                );
-            },
-        );
+        self.paint_lines(painter, area, h, sessions.len(), |me, painter, i, r| {
+            let (title_id, inicio, segundos) = sessions[i];
+            let logo = Rect::from_min_size(
+                r.min + vec2(0.008 * h, 0.008 * h),
+                Vec2::splat(r.height() - 0.016 * h),
+            );
+            me.paint_game_tile(painter, logo, title_id);
+            let name = me
+                .consola
+                .game(title_id)
+                .map_or_else(|| format!("{title_id:08X}"), |g| g.nombre.clone());
+            painter.text(
+                Pos2::new(logo.right() + 0.014 * h, r.center().y),
+                Align2::LEFT_BOTTOM,
+                name,
+                theme::regular(0.02 * h),
+                TEXT,
+            );
+            painter.text(
+                Pos2::new(logo.right() + 0.014 * h, r.center().y + 0.002 * h),
+                Align2::LEFT_TOP,
+                format!(
+                    "{} · {}",
+                    when::day_label(when::local(inicio), today),
+                    when::duration_label(segundos)
+                ),
+                theme::regular(0.016 * h),
+                MUTED,
+            );
+        });
     }
 
     /// Each game's figures, and taking it off the list.
-    fn paint_manage(
-        &mut self,
-        painter: &egui::Painter,
-        area: Rect,
-        h: f32,
-        ids: &[u32],
-        accent: Color32,
-        ring: f32,
-    ) {
+    fn paint_manage(&mut self, painter: &egui::Painter, area: Rect, h: f32, ids: &[u32]) {
         painter.text(
             area.left_top(),
             Align2::LEFT_TOP,
@@ -520,74 +517,64 @@ impl Launcher {
             return;
         }
         let build = crate::system::build_id();
-        self.paint_lines(
-            painter,
-            area,
-            h,
-            accent,
-            ring,
-            ids.len(),
-            |me, painter, i, r| {
-                let title_id = ids[i];
-                let Some(game) = me.consola.game(title_id).cloned() else {
-                    return;
-                };
-                let logo = Rect::from_min_size(
-                    r.min + vec2(0.008 * h, 0.008 * h),
-                    Vec2::splat(r.height() - 0.016 * h),
-                );
-                me.paint_game_tile(painter, logo, title_id);
-                painter.text(
-                    Pos2::new(logo.right() + 0.014 * h, r.center().y),
-                    Align2::LEFT_BOTTOM,
-                    &game.nombre,
-                    theme::regular(0.02 * h),
-                    TEXT,
-                );
-                let prepared = me.consola.is_prepared(title_id, &build);
-                painter.text(
-                    Pos2::new(logo.right() + 0.014 * h, r.center().y + 0.002 * h),
-                    Align2::LEFT_TOP,
-                    format!(
-                        "{} · {} · {}",
-                        when::duration_label(game.segundos),
-                        trf("{n} sesiones", &[("n", &game.sesiones)]),
-                        trf("{n} capturas", &[("n", &game.capturas)]),
-                    ),
-                    theme::regular(0.016 * h),
-                    MUTED,
-                );
-                painter.text(
-                    Pos2::new(r.right() - 0.16 * h, r.center().y),
-                    Align2::RIGHT_CENTER,
-                    tr(if prepared { "Listo" } else { "Sin preparar" }),
-                    theme::regular(0.017 * h),
-                    if prepared { OK } else { WARNING },
-                );
-                painter.text(
-                    Pos2::new(r.right() - 0.02 * h, r.center().y),
-                    Align2::RIGHT_CENTER,
-                    tr("Quitar"),
-                    theme::semibold(0.018 * h),
-                    TEXT,
-                );
-            },
-        );
+        self.paint_lines(painter, area, h, ids.len(), |me, painter, i, r| {
+            let title_id = ids[i];
+            let Some(game) = me.consola.game(title_id).cloned() else {
+                return;
+            };
+            let logo = Rect::from_min_size(
+                r.min + vec2(0.008 * h, 0.008 * h),
+                Vec2::splat(r.height() - 0.016 * h),
+            );
+            me.paint_game_tile(painter, logo, title_id);
+            painter.text(
+                Pos2::new(logo.right() + 0.014 * h, r.center().y),
+                Align2::LEFT_BOTTOM,
+                &game.nombre,
+                theme::regular(0.02 * h),
+                TEXT,
+            );
+            let prepared = me.consola.is_prepared(title_id, &build);
+            painter.text(
+                Pos2::new(logo.right() + 0.014 * h, r.center().y + 0.002 * h),
+                Align2::LEFT_TOP,
+                format!(
+                    "{} · {} · {}",
+                    when::duration_label(game.segundos),
+                    trf("{n} sesiones", &[("n", &game.sesiones)]),
+                    trf("{n} capturas", &[("n", &game.capturas)]),
+                ),
+                theme::regular(0.016 * h),
+                MUTED,
+            );
+            painter.text(
+                Pos2::new(r.right() - 0.16 * h, r.center().y),
+                Align2::RIGHT_CENTER,
+                tr(if prepared { "Listo" } else { "Sin preparar" }),
+                theme::regular(0.017 * h),
+                if prepared { OK } else { WARNING },
+            );
+            painter.text(
+                Pos2::new(r.right() - 0.02 * h, r.center().y),
+                Align2::RIGHT_CENTER,
+                tr("Quitar"),
+                theme::semibold(0.018 * h),
+                TEXT,
+            );
+        });
     }
 
-    /// A list of `count` lines in `area`, the focused one ringed and kept in
+    /// A list of `count` lines in `area`, the focused one framed and kept in
     /// sight; `line` draws each.
-    #[allow(clippy::too_many_arguments)]
     fn paint_lines(
         &mut self,
         painter: &egui::Painter,
         area: Rect,
         h: f32,
-        accent: Color32,
-        ring: f32,
         count: usize,
         mut line: impl FnMut(&mut Self, &egui::Painter, usize, Rect),
     ) {
+        let now = painter.ctx().input(|i| i.time);
         let row_h = 0.075 * h;
         let gap = 0.008 * h;
         let top = area.top() + 0.05 * h;
@@ -605,12 +592,13 @@ impl Launcher {
                 Color32::from_rgb(0x1E, 0x20, 0x24),
             );
             line(self, painter, i, r);
-            if !self.big.games.in_menu && i == at {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
+            if !self.big.games.in_menu && i == at && self.big.games.options.is_none() {
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
                 );
             }
         }
@@ -624,7 +612,6 @@ impl Launcher {
         h: f32,
         title_id: u32,
         at: usize,
-        accent: Color32,
     ) {
         painter.rect_filled(rect, CornerRadius::ZERO, Color32::from_black_alpha(120));
         let panel = Rect::from_center_size(
@@ -650,6 +637,10 @@ impl Launcher {
             theme::semibold(0.021 * h),
             TEXT,
         );
+        // The focused option's highlight travels with the frame, under the
+        // words.
+        let now = painter.ctx().input(|i| i.time);
+        let slot = painter.add(egui::Shape::Noop);
         for (i, option) in OPTIONS.iter().enumerate() {
             let r = Rect::from_min_size(
                 Pos2::new(
@@ -659,12 +650,12 @@ impl Launcher {
                 vec2(panel.width() - 0.032 * h, 0.054 * h),
             );
             if i == at {
-                painter.rect(
-                    r,
-                    CornerRadius::same(4),
-                    Color32::from_rgb(0x2C, 0x2F, 0x36),
-                    Stroke::new((0.0046 * h).max(2.0), accent),
-                    StrokeKind::Outside,
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
                 );
             }
             painter.text(
@@ -674,6 +665,10 @@ impl Launcher {
                 theme::regular(0.02 * h),
                 TEXT,
             );
+        }
+        if let Some((spot, alpha, _)) = self.big.ring.at(now) {
+            let fill = Color32::from_rgb(0x2C, 0x2F, 0x36).gamma_multiply(alpha);
+            painter.set(slot, egui::Shape::rect_filled(spot.rect, spot.round, fill));
         }
     }
 }

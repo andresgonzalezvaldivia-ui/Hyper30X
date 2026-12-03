@@ -27,6 +27,7 @@ pub enum Icon {
     Clock,
     Bell,
     Check,
+    Speaker,
 }
 
 /// Draws `icon` in `rect` (its largest square, centred), in `color`.
@@ -233,6 +234,27 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
         Icon::Check => {
             line(&[(0.18, 0.52), (0.4, 0.74), (0.82, 0.28)]);
+        }
+        Icon::Speaker => {
+            line(&[
+                (0.12, 0.38),
+                (0.28, 0.38),
+                (0.48, 0.2),
+                (0.48, 0.8),
+                (0.28, 0.62),
+                (0.12, 0.62),
+                (0.12, 0.38),
+            ]);
+            // Two waves, round from the cone.
+            for radius in [0.16_f32, 0.3] {
+                let wave: Vec<(f32, f32)> = (0..=8)
+                    .map(|i| {
+                        let angle = (-50.0 + 12.5 * i as f32).to_radians();
+                        (0.52 + radius * angle.cos(), 0.5 + radius * angle.sin())
+                    })
+                    .collect();
+                line(&wave);
+            }
         }
     }
 }

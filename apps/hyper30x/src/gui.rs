@@ -22,6 +22,7 @@ mod gamepad;
 mod global_input;
 pub mod i18n;
 mod setup;
+mod sounds;
 mod theme;
 
 /// Opens the setup (`setup`) and returns when its window is closed.
@@ -77,6 +78,9 @@ pub fn run(big_picture: Option<bool>) -> anyhow::Result<()> {
         .with_inner_size(windowed.unwrap_or([1100.0, 740.0]))
         .with_min_inner_size([900.0, 600.0])
         .with_fullscreen(big && windowed.is_none())
+        // A window opened only to look at Big Picture leaves the keyboard
+        // where it was.
+        .with_active(!big_picture::look_only())
         .with_icon(icon);
     let options = eframe::NativeOptions {
         viewport,
@@ -253,11 +257,16 @@ struct Launcher {
     consola_kept: bool,
     /// The game running was closed from here: its end is no crash.
     closed_by_us: bool,
+    /// When the game running started (seconds since 1970): a crashes.log
+    /// entry older than that is another game's.
+    game_started: u64,
     /// What is heard while a game runs (its window in front): the guide,
     /// the capture, the controller.
     global: Option<global_input::GlobalInput>,
     /// The window's context, for the threads that ask it to repaint.
     ctx: egui::Context,
+    /// Big Picture's sounds, on their own thread once it shows.
+    sounds: sounds::Sounds,
 }
 
 /// What else `action`'s key works at the same time, by the control of the
@@ -432,13 +441,21 @@ impl Launcher {
             consola_unsaved: false,
             consola_kept: false,
             closed_by_us: false,
+            game_started: 0,
             global: None,
             ctx: ctx.clone(),
+            // A window opened only to look at Big Picture is silent.
+            sounds: if big_picture::look_only() {
+                sounds::Sounds::silent()
+            } else {
+                sounds::Sounds::new(sounds::folder())
+            },
         };
         launcher.paging_pending = paging_pending(launcher.memory);
         launcher.saved = launcher.current();
         launcher.title = launcher.exe.as_deref().map(crate::title::check);
         launcher.adopt_console(loaded);
+        launcher.apply_sound_prefs();
         if launcher.gpu.as_ref().is_some_and(|g| g.vendor == 0x1002) {
             let (send, receive) = std::sync::mpsc::channel();
             let ctx = ctx.clone();
@@ -500,6 +517,12 @@ impl Launcher {
         if !parts.is_empty() && !self.status.as_ref().is_some_and(|(_, failed)| *failed) {
             self.tell(parts.join(" "), false);
         }
+    }
+
+    /// The sounds as Ajustes > Sonido has them.
+    fn apply_sound_prefs(&mut self) {
+        let prefs = self.consola.sound;
+        self.sounds.set(prefs.activados, prefs.volume());
     }
 
     /// What `consola.toml` was found as. A broken one is said. The game
@@ -1039,6 +1062,7 @@ impl Launcher {
                 ));
                 self.session = self.current_title_id().map(PlaySession::new);
                 self.game = Some(child);
+                self.game_started = crate::consola::now_secs();
                 self.crash = None;
                 self.tell(
                     if hidden {
@@ -1127,6 +1151,7 @@ impl Launcher {
                     engine.own_keys,
                 ));
                 self.game = Some(child);
+                self.game_started = crate::consola::now_secs();
                 self.game_engine = engine;
                 self.crash = None;
                 self.tell(
@@ -1197,7 +1222,9 @@ impl Launcher {
             ("Preparado", yes(self.prepared)),
             ("Big Picture", yes(self.mode == Mode::BigPicture)),
         ];
-        let last = crate::crash::last_entry(&self.crashes_log(), 4000);
+        // A second of margin: the game may have started in the second before.
+        let since = self.game_started.saturating_sub(1);
+        let last = crate::crash::last_entry(&self.crashes_log(), 4000, since);
         crate::crash::report(code, &context, last.as_deref())
     }
 
@@ -1230,7 +1257,7 @@ impl Launcher {
             c.arg("prepare").arg(&exe);
         };
         let started = if hidden {
-            hidden_run(args, &self.data_dir.join("preparacion.log"))
+            hidden_run(args, &self.preparation_log())
         } else {
             in_console(args)
         };
@@ -1251,6 +1278,11 @@ impl Launcher {
                 true,
             ),
         }
+    }
+
+    /// Where a preparation without a console of its own writes what it says.
+    fn preparation_log(&self) -> PathBuf {
+        self.data_dir.join("preparacion.log")
     }
 
     /// Whether the title is being prepared, here or elsewhere: the game does
@@ -1275,6 +1307,7 @@ impl Launcher {
         if self.elsewhere.is_some() && now.is_none() {
             self.prepared = crate::system::prepared(&self.cache_dir);
             self.prepared_now();
+            self.big.elsewhere_ended(self.prepared);
         }
         self.elsewhere = now;
     }
@@ -1286,6 +1319,11 @@ impl Launcher {
         if let Ok(Some(status)) = child.try_wait() {
             self.preparing = None;
             self.prepared = crate::system::prepared(&self.cache_dir);
+            self.big.preparation_ended(if status.success() {
+                Ok(())
+            } else {
+                Err(status.to_string())
+            });
             if status.success() {
                 self.tell(
                     "Juego preparado: la próxima partida cargará más rápido.",

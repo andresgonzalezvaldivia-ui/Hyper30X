@@ -58,6 +58,12 @@ impl Notices {
         self.current.as_ref().map(|(notice, _)| notice)
     }
 
+    /// Since when the notice showing has shown: each new one shows from an
+    /// instant of its own.
+    pub fn current_since(&self) -> Option<Instant> {
+        self.current.as_ref().map(|(_, since)| *since)
+    }
+
     /// Nothing showing and nothing waiting.
     pub fn is_idle(&self) -> bool {
         self.current.is_none() && self.queue.is_empty()
@@ -94,5 +100,19 @@ mod tests {
         );
         assert_eq!(notices.current(at(8_200)), None);
         assert!(notices.is_idle());
+    }
+
+    #[test]
+    fn notices_say_since_when_one_shows() {
+        let mut n = Notices::default();
+        assert!(n.current_since().is_none());
+        n.push(Notice {
+            kind: NoticeKind::Info,
+            title: "a".into(),
+            detail: String::new(),
+        });
+        let now = Instant::now();
+        n.current(now);
+        assert_eq!(n.current_since(), Some(now));
     }
 }

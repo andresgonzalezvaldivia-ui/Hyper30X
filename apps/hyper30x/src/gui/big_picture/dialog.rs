@@ -8,15 +8,20 @@ use eframe::egui::{
 use super::super::gamepad::Press;
 use super::super::i18n::tr;
 use super::super::theme::{self, BORDER, MUTED, TEXT, mix};
+use super::motion::{self, Glide, Spot};
 
 /// A question with its yes (left) and no (right, "Cancelar").
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Confirm {
     pub title: String,
     pub detail: String,
     /// What the yes does ("Cerrar", "Quitar"…).
     pub yes: String,
     focus_yes: bool,
+    /// Its own frame, travelling between yes and no.
+    pub(super) ring: Glide,
+    /// Whether its frame went somewhere new in the last `show`.
+    pub(super) moved: bool,
 }
 
 impl Confirm {
@@ -31,6 +36,8 @@ impl Confirm {
             detail: detail.into(),
             yes: yes.into(),
             focus_yes: false,
+            ring: Glide::default(),
+            moved: false,
         }
     }
 
@@ -88,6 +95,9 @@ impl Confirm {
         let width = 220.0 * s;
         let gap = 16.0 * s;
         let top = panel.bottom() - 36.0 * s - 56.0 * s;
+        let corner = round(6.0 * s);
+        let button = Color32::from_rgb(0x2A, 0x2D, 0x35);
+        let mut buttons = Vec::with_capacity(2);
         for (i, (label, yes)) in [(self.yes.as_str(), true), (tr("Cancelar"), false)]
             .into_iter()
             .enumerate()
@@ -103,21 +113,18 @@ impl Confirm {
             if response.clicked() {
                 answer = Some(yes);
             }
-            let focused = self.focus_yes == yes;
             painter.rect(
                 r,
-                CornerRadius::same(round(6.0 * s)),
-                if focused {
-                    mix(Color32::from_rgb(0x2A, 0x2D, 0x35), accent, 0.35)
-                } else {
-                    Color32::from_rgb(0x2A, 0x2D, 0x35)
-                },
-                Stroke::new(
-                    if focused { 3.0 * s } else { 1.0 },
-                    if focused { accent } else { BORDER },
-                ),
+                CornerRadius::same(corner),
+                button,
+                Stroke::new(1.0_f32, BORDER),
                 StrokeKind::Outside,
             );
+            buttons.push((r, label, yes));
+        }
+        // The highlight travels with the frame, under the words.
+        let slot = painter.add(egui::Shape::Noop);
+        for &(r, label, _) in &buttons {
             painter.text(
                 r.center(),
                 Align2::CENTER_CENTER,
@@ -125,6 +132,20 @@ impl Confirm {
                 theme::semibold(19.0 * s),
                 TEXT,
             );
+        }
+        let now = super::page_time(ui);
+        self.moved = false;
+        if let Some(&(r, _, _)) = buttons.iter().find(|&&(_, _, yes)| yes == self.focus_yes) {
+            let spot = Spot {
+                rect: r,
+                round: f32::from(corner),
+            };
+            self.moved = self.ring.aim(spot, now);
+        }
+        if let Some((spot, alpha, _)) = self.ring.at(now) {
+            let fill = mix(button, accent, 0.35).gamma_multiply(alpha);
+            painter.set(slot, egui::Shape::rect_filled(spot.rect, spot.round, fill));
+            motion::paint_ring(&painter, spot, alpha, 3.0 * s, accent);
         }
         answer
     }

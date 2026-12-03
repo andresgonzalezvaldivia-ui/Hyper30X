@@ -10,6 +10,20 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "1.3.0",
+        date: "2026-12-02",
+        title: "Gold Edition",
+        notes: &[
+            "La página del juego, nueva: A sobre un juego en Inicio, Mis juegos o Buscar abre su página, como en una consola. Su nombre y quién lo publica, su arte y tres tarjetas: Tus números (el tiempo jugado, las sesiones, la más larga y los hitos), Tus capturas (las cuatro últimas) y Listo para jugar (si está preparado, el motor, el rendimiento y la consola). Debajo, JUGAR, Preparar, los Logros y las Capturas de ese juego, Controles, Ajustes y Detalles (su carpeta, su ID, cuándo se añadió y se jugó, abrir la carpeta y quitarlo de la lista).",
+            "Preparar con su terminal: al preparar un juego se abre encima una terminal con lo que va escribiendo la preparación, una barra que corre mientras se traducen los shaders y se llena con los pipelines, el paso y el tiempo. B la esconde y la preparación sigue; el botón Preparar y la tarjeta de Inicio muestran el porcentaje, y A la vuelve a abrir. Al terminar se queda en verde, o con el error en rojo, hasta que la cierras.",
+            "La preparación dice en español su paso (1 de 2, los shaders; 2 de 2, los pipelines) y cómo va, en líneas que la terminal lee y que la consola clásica también muestra.",
+            "Animaciones: el marco del foco ya no desaparece y aparece, viaja de un sitio a otro, también en la guía y en las preguntas; lo enfocado crece y se hunde al pulsar A; las páginas entran deslizándose (por la izquierda al volver), la guía entra por la izquierda y los avisos bajan desde arriba.",
+            "Sonidos de la interfaz: al moverte, elegir, volver, abrir y cerrar la guía y jugar, y con los avisos, los hitos, las capturas, la preparación terminada y los errores, también encima del juego. Son del pack Interface Sounds de Kenney (CC0), en la carpeta sonidos junto al exe. Ajustes → Sonido los apaga y cambia su volumen (al 70 % de inicio).",
+            "Ajustes → General → Al elegir un juego: abrir su página (lo nuevo) o jugar directo, como en la 1.2.0.",
+            "Ajustes → Sistema dice la versión con su nombre, Gold Edition, en dorado.",
+        ],
+    },
+    Release {
         version: "1.2.0",
         date: "2026-12-01",
         title: "Big Picture estilo consola",

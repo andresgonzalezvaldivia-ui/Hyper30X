@@ -19,8 +19,10 @@ pub fn card_size(s: f32) -> eframe::egui::Vec2 {
 }
 
 /// A notice filling `card` (its window, over the game): square corners,
-/// since the window around them could not be see-through.
-pub fn paint_in(p: &Painter, card: Rect, s: f32, notice: &Notice, accent: Color32) {
+/// since the window around them could not be see-through. Its content
+/// slides down into the card and back up out of it, `shown` of the way in
+/// (0 to 1).
+pub fn paint_in(p: &Painter, card: Rect, s: f32, notice: &Notice, accent: Color32, shown: f32) {
     p.rect(
         card,
         CornerRadius::ZERO,
@@ -28,6 +30,8 @@ pub fn paint_in(p: &Painter, card: Rect, s: f32, notice: &Notice, accent: Color3
         Stroke::new(1.0_f32, BORDER),
         StrokeKind::Inside,
     );
+    let p = &p.with_clip_rect(card.shrink(1.0));
+    let card = card.translate(vec2(0.0, -(1.0 - shown) * card.height()));
     let icon_room = HEIGHT * s;
     let (icon, fill) = icon_of(notice.kind, accent);
     icons::in_circle(
@@ -73,7 +77,9 @@ fn icon_of(kind: NoticeKind, accent: Color32) -> (Icon, Color32) {
     }
 }
 
-pub fn paint(p: &Painter, screen: Rect, s: f32, notice: &Notice, accent: Color32) {
+/// A notice at the top right of `screen`, dropped `shown` of the way in
+/// from above the top (0 to 1).
+pub fn paint(p: &Painter, screen: Rect, s: f32, notice: &Notice, accent: Color32, shown: f32) {
     let icon_room = HEIGHT * s;
     let text_width = WIDTH * s - icon_room - 24.0 * s;
     let detail = p.layout(
@@ -92,6 +98,10 @@ pub fn paint(p: &Painter, screen: Rect, s: f32, notice: &Notice, accent: Color32
         ),
         vec2(WIDTH * s, HEIGHT * s + extra),
     );
+    let card = card.translate(vec2(
+        0.0,
+        -(1.0 - shown) * (card.bottom() - screen.top() + 8.0 * s),
+    ));
     p.rect(
         card,
         CornerRadius::same((HEIGHT * s / 2.0).round().clamp(0.0, 255.0) as u8),

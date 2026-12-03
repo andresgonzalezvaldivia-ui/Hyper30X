@@ -4,15 +4,14 @@
 //! six milestones, all of them, the earned ones or the pending ones (LB and
 //! RB).
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Vec2, vec2};
 
 use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
 use super::super::theme::{self, MUTED, TEXT};
 use super::icons::{self, Icon};
-use super::{Launcher, accent_of, clock, hints, nav};
+use super::motion::Spot;
+use super::{Launcher, accent_of, clock, hints, nav, page_time};
 use crate::consola::milestones::{self, Filter, Progress};
 use crate::consola::when;
 
@@ -38,6 +37,16 @@ pub(super) struct AchievementsState {
     at: usize,
 }
 
+impl AchievementsState {
+    /// Shows the game `title_id`'s, from its first milestone.
+    pub(super) fn show_game(&mut self, title_id: u32) {
+        *self = AchievementsState {
+            game: Some(title_id),
+            ..AchievementsState::default()
+        };
+    }
+}
+
 impl Launcher {
     /// Logros, the whole window.
     pub(super) fn achievements_page(
@@ -52,7 +61,7 @@ impl Launcher {
         let h = rect.height();
         let w = rect.width();
         let margin = 0.042 * w;
-        let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
         let painter = ui.painter().clone();
         painter.text(
             Pos2::new(rect.left() + margin, rect.top() + 0.045 * h),
@@ -125,11 +134,12 @@ impl Launcher {
             Color32::from_rgb(0x1E, 0x20, 0x24),
         );
         if self.big.achievements.on_game {
-            painter.rect_stroke(
-                banner,
-                CornerRadius::same(6),
-                Stroke::new(ring, accent),
-                StrokeKind::Outside,
+            self.big.aim(
+                Spot {
+                    rect: banner,
+                    round: 6.0,
+                },
+                now,
             );
         }
         let logo = Rect::from_min_size(
@@ -243,11 +253,12 @@ impl Launcher {
                 Color32::from_rgb(0x1E, 0x20, 0x24),
             );
             if !self.big.achievements.on_game && i == at {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(6),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 6.0,
+                    },
+                    now,
                 );
             }
             let icon = Rect::from_min_size(

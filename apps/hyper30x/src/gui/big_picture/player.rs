@@ -10,10 +10,12 @@ use eframe::egui::{
 
 use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
+use super::super::sounds::Sound;
 use super::super::theme::{self, BORDER, MUTED, TEXT};
 use super::icons::{self, Icon};
 use super::keyboard::{Keyboard, Outcome};
-use super::{Launcher, Screen, accent_of, clock, hints, nav};
+use super::motion::Spot;
+use super::{Launcher, Screen, accent_of, clock, hints, nav, page_time};
 use crate::consola::{milestones, when};
 
 /// The page's lists, LB and RB move between them.
@@ -154,6 +156,7 @@ impl Launcher {
         let accent = accent_of(&self.consola);
         if let Some(keyboard) = &mut self.big.player.naming {
             let outcome = keyboard.update(presses, typed);
+            self.big.moved |= keyboard.moved;
             self.big.typing = true;
             match outcome {
                 Some(Outcome::Done(text)) => match hyper30x_core::gamertag::valid(&text) {
@@ -196,7 +199,7 @@ impl Launcher {
         let h = rect.height();
         let w = rect.width();
         let margin = 0.042 * w;
-        let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
         let painter = ui.painter().clone();
         painter.text(
             Pos2::new(rect.left() + margin, rect.top() + 0.045 * h),
@@ -253,12 +256,18 @@ impl Launcher {
                 r,
                 CornerRadius::same(4),
                 Color32::from_rgb(0x1E, 0x20, 0x24),
-                Stroke::new(
-                    if focused { ring } else { 1.0 },
-                    if focused { accent } else { BORDER },
-                ),
+                Stroke::new(1.0_f32, BORDER),
                 StrokeKind::Outside,
             );
+            if focused {
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
+                );
+            }
             painter.text(
                 Pos2::new(r.left() + 0.02 * h, r.center().y),
                 Align2::LEFT_CENTER,
@@ -419,7 +428,11 @@ impl Launcher {
                 panel.left_top() + vec2(0.03 * h, 0.13 * h),
                 panel.right_bottom() - vec2(0.03 * h, 0.03 * h),
             );
-            if let Some(Outcome::Done(text)) = keyboard.show(ui, keys, accent, quiet) {
+            let done = keyboard.show(ui, keys, accent, quiet);
+            if keyboard.clicked {
+                self.big.frame_sound.get_or_insert(Sound::Choose);
+            }
+            if let Some(Outcome::Done(text)) = done {
                 match hyper30x_core::gamertag::valid(&text) {
                     Some(name) => {
                         self.consola.player.nombre = name;

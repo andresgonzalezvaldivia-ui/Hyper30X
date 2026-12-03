@@ -1,20 +1,20 @@
 //! Ajustes: every setting, by category (General, Juego, Pantalla, Mando,
-//! Perfil, Personalización, Almacenamiento, Sistema). The categories on the
-//! left, their lines on the right: A changes the one with the focus, or
-//! does what it says.
+//! Perfil, Personalización, Almacenamiento, Sistema, Sonido). The categories
+//! on the left, their lines on the right: A changes the one with the focus,
+//! or does what it says.
 
 use std::sync::mpsc::Receiver;
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Vec2, vec2};
 
 use super::super::gamepad::Press;
 use super::super::i18n::{self, tr, trf};
+use super::super::sounds::Sound;
 use super::super::theme::{self, MUTED, OK, TEXT, WARNING};
 use super::icons::{self, Icon};
-use super::{Ask, Launcher, Screen, accent_of, clock, dialog, hints, nav};
-use crate::consola::{Accent, Background};
+use super::motion::Spot;
+use super::{Ask, Launcher, Screen, accent_of, clock, dialog, hints, nav, page_time};
+use crate::consola::{Accent, Background, SoundPrefs};
 use crate::profile::Profile;
 
 /// A line of the settings.
@@ -22,6 +22,7 @@ use crate::profile::Profile;
 pub(super) enum Item {
     Language,
     OpenBig,
+    GamePage,
     CloseList,
     Desktop,
     Engine,
@@ -53,10 +54,15 @@ pub(super) enum Item {
     Version,
     News,
     Quit,
+    SoundsOn,
+    Volume,
 }
 
+/// The name of this version, in gold after its number.
+const EDITION: &str = "Gold Edition";
+
 /// The categories: their name, icon and lines.
-pub(super) const CATEGORIES: [(usize, &str, Icon, &[Item]); 8] = [
+pub(super) const CATEGORIES: [(usize, &str, Icon, &[Item]); 9] = [
     (
         0,
         "General",
@@ -64,6 +70,7 @@ pub(super) const CATEGORIES: [(usize, &str, Icon, &[Item]); 8] = [
         &[
             Item::Language,
             Item::OpenBig,
+            Item::GamePage,
             Item::CloseList,
             Item::Desktop,
         ],
@@ -128,6 +135,7 @@ pub(super) const CATEGORIES: [(usize, &str, Icon, &[Item]); 8] = [
         Icon::Bell,
         &[Item::Version, Item::News, Item::Quit],
     ),
+    (8, "Sonido", Icon::Speaker, &[Item::SoundsOn, Item::Volume]),
 ];
 
 /// The kinds of the launcher's cache, one folder each.
@@ -155,7 +163,12 @@ pub(super) struct SettingsState {
 impl SettingsState {
     /// Opens on Personalización (the home's card).
     pub(super) fn personalize(&mut self) {
-        self.category = 5;
+        self.show_category(5);
+    }
+
+    /// Opens on the category `index`, its first line with the focus.
+    pub(super) fn show_category(&mut self, index: usize) {
+        self.category = index.min(CATEGORIES.len() - 1);
         self.in_lines = true;
         self.line = 0;
     }
@@ -279,6 +292,17 @@ impl Launcher {
                 "Abrir en Big Picture",
                 "Al abrir Hyper30X",
                 yes_no(self.start_big),
+                MUTED,
+            ),
+            Item::GamePage => (
+                "Al elegir un juego",
+                "Qué hace A sobre un juego",
+                tr(if self.consola.ui.pagina_del_juego {
+                    "Abrir su página"
+                } else {
+                    "Jugar directo"
+                })
+                .to_owned(),
                 MUTED,
             ),
             Item::CloseList => (
@@ -522,8 +546,32 @@ impl Launcher {
                 String::new(),
                 MUTED,
             ),
+            Item::SoundsOn => (
+                "Sonidos de la interfaz",
+                "Al moverte, elegir y volver",
+                yes_no(self.consola.sound.activados),
+                MUTED,
+            ),
+            Item::Volume => (
+                "Volumen",
+                "Izquierda y derecha lo cambian",
+                format!("{} %", self.consola.sound.volume()),
+                MUTED,
+            ),
         };
         (name, tr(detail).to_owned(), value, color)
+    }
+
+    /// New sound settings: kept, heard at once, and a sample of them (A's
+    /// own sound, at the new volume). The same ones again do nothing.
+    fn set_sound(&mut self, prefs: SoundPrefs) {
+        if prefs == self.consola.sound {
+            return;
+        }
+        self.consola.sound = prefs;
+        self.save_console();
+        self.apply_sound_prefs();
+        self.big.frame_sound = Some(Sound::Choose);
     }
 
     /// A on a line.
@@ -540,6 +588,29 @@ impl Launcher {
             Item::OpenBig => {
                 self.start_big = !self.start_big;
                 self.save();
+            }
+            Item::GamePage => {
+                self.consola.ui.pagina_del_juego = !self.consola.ui.pagina_del_juego;
+                self.save_console();
+            }
+            Item::SoundsOn => {
+                let prefs = self.consola.sound;
+                self.set_sound(SoundPrefs {
+                    activados: !prefs.activados,
+                    ..prefs
+                });
+            }
+            Item::Volume => {
+                // Up by ten, and from 100 round to 0.
+                let prefs = self.consola.sound;
+                self.set_sound(if prefs.volume() >= 100 {
+                    SoundPrefs {
+                        volumen: 0,
+                        ..prefs
+                    }
+                } else {
+                    prefs.louder()
+                });
             }
             Item::CloseList
             | Item::OtherEngines
@@ -585,7 +656,7 @@ impl Launcher {
                 self.series_s = !self.series_s;
                 self.save();
             }
-            Item::Prepare => self.prepare_from_home(),
+            Item::Prepare => self.prepare_chosen(),
             Item::Optimize => {
                 if !self.is_recommended() {
                     self.apply_recommended();
@@ -766,6 +837,17 @@ impl Launcher {
                     state.line = 0;
                 }
                 Press::Right | Press::Accept if !state.in_lines => state.in_lines = true,
+                // On Volumen, left and right change it (B goes back).
+                Press::Left | Press::Right
+                    if state.in_lines && items.get(state.line) == Some(&Item::Volume) =>
+                {
+                    let prefs = self.consola.sound;
+                    self.set_sound(if press == Press::Right {
+                        prefs.louder()
+                    } else {
+                        prefs.quieter()
+                    });
+                }
                 Press::Left if state.in_lines => state.in_lines = false,
                 Press::Accept => {
                     let item = items[state.line.min(items.len() - 1)];
@@ -774,11 +856,10 @@ impl Launcher {
                 _ => {}
             }
         }
-        let accent = accent_of(&self.consola);
         let h = rect.height();
         let w = rect.width();
         let margin = 0.042 * w;
-        let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
         let painter = ui.painter().clone();
         painter.text(
             Pos2::new(rect.left() + margin, rect.top() + 0.045 * h),
@@ -813,11 +894,12 @@ impl Launcher {
                 );
             }
             if selected && !in_lines {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
                 );
             }
             let color = if selected { TEXT } else { MUTED };
@@ -860,11 +942,12 @@ impl Launcher {
                 Color32::from_rgb(0x1E, 0x20, 0x24),
             );
             if in_lines && i == line {
-                painter.rect_stroke(
-                    r,
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
+                self.big.aim(
+                    Spot {
+                        rect: r,
+                        round: 4.0,
+                    },
+                    now,
                 );
             }
             painter.text(
@@ -881,8 +964,20 @@ impl Launcher {
                 theme::regular(0.015 * h),
                 MUTED,
             );
+            // The version's name goes after its number, in gold.
+            let mut end = r.right() - 0.018 * h;
+            if item == Item::Version {
+                let name = painter.text(
+                    Pos2::new(end, r.center().y),
+                    Align2::RIGHT_CENTER,
+                    EDITION,
+                    theme::semibold(0.018 * h),
+                    theme::GOLD,
+                );
+                end = name.left() - 0.008 * h;
+            }
             painter.text(
-                Pos2::new(r.right() - 0.018 * h, r.center().y),
+                Pos2::new(end, r.center().y),
                 Align2::RIGHT_CENTER,
                 value,
                 theme::regular(0.018 * h),
@@ -937,6 +1032,20 @@ mod tests {
         let one = folders_to_clear(&cache, &cache);
         assert_eq!(one.len(), CACHE_KINDS.len() - 1);
         assert!(!one.contains(&cache.join("motores")));
+    }
+
+    #[test]
+    fn the_new_lines_have_their_place() {
+        let sound = CATEGORIES.iter().find(|c| c.1 == "Sonido").unwrap();
+        assert_eq!(sound.3, &[Item::SoundsOn, Item::Volume]);
+        assert!(CATEGORIES[0].3.contains(&Item::GamePage));
+        let all: Vec<Item> = CATEGORIES
+            .iter()
+            .flat_map(|c| c.3.iter().copied())
+            .collect();
+        for item in &all {
+            assert_eq!(all.iter().filter(|i| *i == item).count(), 1, "{item:?}");
+        }
     }
 
     #[test]

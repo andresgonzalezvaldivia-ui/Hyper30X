@@ -2,7 +2,8 @@
 //! `hyper30x.toml`, whose reader refuses keys it does not know, so that an
 //! older Hyper30X still reads its settings): the player's profile, the
 //! library of games with their play time, the milestones earned, the last
-//! sessions, and the guide's controller and keys.
+//! sessions, the guide's controller and keys, the sounds, and what choosing
+//! a game does.
 //!
 //! The saved structures name their fields as the file's keys, in Spanish.
 
@@ -24,6 +25,10 @@ pub struct Console {
     pub player: Player,
     #[serde(rename = "mando")]
     pub pad: PadPrefs,
+    #[serde(rename = "sonido")]
+    pub sound: SoundPrefs,
+    #[serde(rename = "interfaz")]
+    pub ui: UiPrefs,
     #[serde(rename = "juegos")]
     pub games: Vec<Game>,
     #[serde(rename = "hitos")]
@@ -130,6 +135,70 @@ impl Default for PadPrefs {
             guia_atras_menu: true,
             tecla_guia: 0x70,    // F1
             tecla_captura: 0x7B, // F12
+        }
+    }
+}
+
+/// Big Picture's sounds: on or off, and how loud, from 0 to 100.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundPrefs {
+    pub activados: bool,
+    /// From 0 to 100; any whole number in the file is read as the nearest.
+    #[serde(deserialize_with = "any_volume")]
+    pub volumen: u8,
+}
+
+/// A volume written by hand (`300`, `-5`) is read as the nearest one, so the
+/// rest of the file is not lost with it.
+fn any_volume<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    Ok(i64::deserialize(d)?.clamp(0, 100) as u8)
+}
+
+impl Default for SoundPrefs {
+    fn default() -> Self {
+        SoundPrefs {
+            activados: true,
+            volumen: 70,
+        }
+    }
+}
+
+impl SoundPrefs {
+    /// The volume, from 0 to 100, whatever the file says.
+    pub fn volume(&self) -> u8 {
+        self.volumen.min(100)
+    }
+
+    /// Ten up, up to 100.
+    pub fn louder(self) -> Self {
+        SoundPrefs {
+            volumen: (self.volume() + 10).min(100),
+            ..self
+        }
+    }
+
+    /// Ten down, down to 0.
+    pub fn quieter(self) -> Self {
+        SoundPrefs {
+            volumen: self.volume().saturating_sub(10),
+            ..self
+        }
+    }
+}
+
+/// How Big Picture behaves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiPrefs {
+    /// Choosing a game opens its page; off, the game starts right away.
+    pub pagina_del_juego: bool,
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        UiPrefs {
+            pagina_del_juego: true,
         }
     }
 }
@@ -387,6 +456,67 @@ mod tests {
         assert_eq!(console.pad.tecla_guia, 0x70);
         assert_eq!(console.pad.tecla_captura, 0x7B);
         assert!(console.pad.guia_boton_central && console.pad.guia_atras_menu);
+    }
+
+    #[test]
+    fn a_console_file_from_1_2_0_gets_the_new_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("consola.toml"),
+            "[perfil]\nnombre = \"Ana\"\n",
+        )
+        .unwrap();
+        let (console, loaded) = load(dir.path());
+        assert_eq!(loaded, Loaded::Read);
+        assert!(console.sound.activados);
+        assert_eq!(console.sound.volume(), 70);
+        assert!(console.ui.pagina_del_juego);
+    }
+
+    #[test]
+    fn the_volume_moves_in_tens_and_stays_in_range() {
+        let p = SoundPrefs {
+            activados: true,
+            volumen: 90,
+        };
+        assert_eq!(p.louder().volumen, 100);
+        assert_eq!(p.louder().louder().volumen, 100);
+        let silent = SoundPrefs {
+            activados: true,
+            volumen: 0,
+        };
+        assert_eq!(silent.quieter().volumen, 0);
+        let usual = SoundPrefs {
+            activados: true,
+            volumen: 70,
+        };
+        assert_eq!(usual.quieter().volumen, 60);
+    }
+
+    #[test]
+    fn a_volume_out_of_range_is_clamped() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("consola.toml"), "[sonido]\nvolumen = 250\n").unwrap();
+        assert_eq!(load(dir.path()).0.sound.volume(), 100);
+    }
+
+    #[test]
+    fn a_volume_no_byte_holds_keeps_the_rest_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("consola.toml");
+        std::fs::write(
+            &file,
+            "[perfil]\nnombre = \"Ana\"\n[sonido]\nvolumen = 300\n",
+        )
+        .unwrap();
+        let (console, loaded) = load(dir.path());
+        assert_eq!(loaded, Loaded::Read);
+        assert_eq!(console.player.nombre, "Ana");
+        assert_eq!(console.sound.volume(), 100);
+        std::fs::write(&file, "[sonido]\nvolumen = -5\n").unwrap();
+        let (console, loaded) = load(dir.path());
+        assert_eq!(loaded, Loaded::Read);
+        assert_eq!(console.sound.volume(), 0);
     }
 
     #[test]

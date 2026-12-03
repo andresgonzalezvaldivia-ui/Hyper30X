@@ -17,7 +17,7 @@ use eframe::egui::{self, Pos2, Rect, Vec2, vec2};
 
 use super::super::gamepad::Press;
 use super::super::i18n::tr;
-use super::{BACK_BOTTOM, Launcher, Screen, accent_of, notices, scale};
+use super::{BACK_BOTTOM, Launcher, Screen, accent_of, notice_shown, notice_wait, notices, scale};
 use crate::consola::notices::{Notice, NoticeKind};
 
 /// How long after asking a capture is taken: the overlay is off the screen
@@ -200,13 +200,26 @@ impl Launcher {
                         });
                 },
             );
-            ctx.request_repaint_after(Duration::from_millis(100));
+            // While its frame or a page of the whole of Big Picture moves,
+            // frames as at the desk.
+            let now = ctx.input(|i| i.time);
+            let moving = self
+                .big
+                .guide
+                .ring
+                .at(now)
+                .is_some_and(|(_, _, moving)| moving)
+                || self.big.animating(now);
+            ctx.request_repaint_after(Duration::from_millis(if moving { 16 } else { 100 }));
         }
         let covered = self.big.guide.open && self.big.guide.full;
         if !covered && !capturing {
             let s = scale(Rect::from_min_size(Pos2::ZERO, full_size));
             let accent = accent_of(&self.consola);
-            if let Some(notice) = self.notices.current(Instant::now()).cloned() {
+            let now = Instant::now();
+            if let Some(notice) = self.notices.current(now).cloned() {
+                self.sound_notice(now);
+                let shown = notice_shown(&self.notices, now);
                 let size = notices::card_size(s);
                 let at = Pos2::new(min.x + full_size.x - size.x - 28.0 * s, min.y + 28.0 * s);
                 ctx.show_viewport_immediate(
@@ -217,11 +230,11 @@ impl Launcher {
                             .frame(egui::Frame::new())
                             .show(ctx, |ui| {
                                 let rect = ui.ctx().content_rect();
-                                notices::paint_in(ui.painter(), rect, s, &notice, accent);
+                                notices::paint_in(ui.painter(), rect, s, &notice, accent, shown);
                             });
                     },
                 );
-                ctx.request_repaint_after(Duration::from_millis(100));
+                ctx.request_repaint_after(notice_wait(&self.notices, now));
             }
         }
     }

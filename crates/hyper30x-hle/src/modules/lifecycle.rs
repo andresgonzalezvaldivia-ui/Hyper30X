@@ -400,6 +400,7 @@ extern "system" fn window_proc(
     // A user close (close button, Alt+F4, window or taskbar menu); a
     // console title never sees one, nor a WM_CLOSE from it.
     if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
+        tracing::info!("{}", close_origin_now(lparam));
         end_title("window closed", Box::new(|| {}));
         return 0;
     }
@@ -443,6 +444,85 @@ extern "system" fn window_proc(
         let title = std::mem::transmute::<*mut c_void, wm::WNDPROC>(title);
         wm::CallWindowProcW(title, hwnd, message, wparam, lparam)
     }
+}
+
+/// Where a close of the window came from, for the log: `sent` is what
+/// `InSendMessageEx` said (bit 0: sent by another thread or program),
+/// `alt_f4` whether Alt and F4 were down, `lparam` where the mouse was when
+/// it chose it, `front` the program in front then.
+fn close_origin(sent: u32, alt_f4: (bool, bool), lparam: LPARAM, front: &str) -> String {
+    let how = if sent & 1 != 0 {
+        "sent by another thread or program (SendMessage)"
+    } else if alt_f4.0 && alt_f4.1 {
+        "Alt+F4 on the keyboard"
+    } else if lparam != 0 {
+        "the mouse (the window's X or a menu)"
+    } else {
+        "posted, with no key or click (another program, the taskbar)"
+    };
+    let (x, y) = (
+        (lparam & 0xFFFF) as u16 as i16,
+        ((lparam >> 16) & 0xFFFF) as u16 as i16,
+    );
+    format!(
+        "window close from {how}: Alt {}, F4 {}, mouse at ({x}, {y}), in front {front}",
+        alt_f4.0, alt_f4.1
+    )
+}
+
+/// [`close_origin`] of a close arriving now.
+fn close_origin_now(lparam: LPARAM) -> String {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F4, VK_MENU};
+    // SAFETY: plain queries about the message being handled and the keys.
+    let (sent, alt, f4) = unsafe {
+        (
+            wm::InSendMessageEx(std::ptr::null()),
+            GetAsyncKeyState(i32::from(VK_MENU)) < 0,
+            GetAsyncKeyState(i32::from(VK_F4)) < 0,
+        )
+    };
+    close_origin(sent, (alt, f4), lparam, &front_program())
+}
+
+/// The program whose window is in front: its file name (no folder) and
+/// process.
+fn front_program() -> String {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    let mut pid = 0u32;
+    // SAFETY: plain queries; the process handle is opened and closed here,
+    // the name sized.
+    let name = unsafe {
+        wm::GetWindowThreadProcessId(wm::GetForegroundWindow(), &mut pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            None
+        } else {
+            let mut name = [0u16; 512];
+            let mut len = name.len() as u32;
+            let read = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                name.as_mut_ptr(),
+                &mut len,
+            ) != 0;
+            CloseHandle(process);
+            read.then(|| String::from_utf16_lossy(&name[..len as usize]))
+        }
+    };
+    let file = name
+        .as_deref()
+        .and_then(|path| path.rsplit(['\\', '/']).next())
+        .unwrap_or("?");
+    let ours = if pid == std::process::id() {
+        ", this one"
+    } else {
+        ""
+    };
+    format!("{file} (process {pid}{ours})")
 }
 
 /// Suspends the title as the console does when it ends it, runs `then`
@@ -580,6 +660,22 @@ mod tests {
     use super::*;
 
     extern "system" fn noop(_: u8, _: *mut c_void) {}
+
+    #[test]
+    fn a_close_says_where_it_came_from() {
+        assert!(close_origin(0, (true, true), 0, "game.exe").contains("Alt+F4"));
+        assert!(close_origin(1, (false, false), 0, "x.exe").contains("SendMessage"));
+        let mouse = close_origin(0, (false, false), 0x0010_0020, "game.exe");
+        assert!(
+            mouse.contains("mouse") && mouse.contains("(32, 16)"),
+            "{mouse}"
+        );
+        let posted = close_origin(0, (false, false), 0, "explorer.exe");
+        assert!(
+            posted.contains("posted") && posted.contains("explorer.exe"),
+            "{posted}"
+        );
+    }
 
     #[test]
     fn registrations_come_and_go() {

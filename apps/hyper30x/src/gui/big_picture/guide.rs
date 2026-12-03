@@ -3,15 +3,15 @@
 //! with its time and FPS, what can be done (A), and the recent games. Closing
 //! the game, or switching to another, takes a second A.
 
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2, vec2};
 
 use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
+use super::super::sounds::Sound;
 use super::super::theme::{self, BORDER, MUTED, TEXT, WARNING};
 use super::icons::{self, Icon};
-use super::{Launcher, Screen, accent_of, nav};
+use super::motion::{self, Spot};
+use super::{Launcher, Screen, accent_of, nav, page_time};
 use crate::consola::when;
 
 /// The guide's tabs, LB and RB move between them.
@@ -101,6 +101,13 @@ pub(super) struct Guide {
     pub focus: usize,
     /// Closing the game, or switching, waits for a second A.
     pub armed: Option<GuideAction>,
+    /// Its own frame, travelling between its rows.
+    pub ring: motion::Glide,
+    /// When it opened (the UI's clock): over the page it slides in.
+    pub opened_at: f64,
+    /// When it closed over the page: it slides out for a moment, as it
+    /// was, taking no presses.
+    pub closing_at: Option<f64>,
 }
 
 impl Launcher {
@@ -109,8 +116,10 @@ impl Launcher {
         self.big.guide = Guide {
             open: true,
             over_game,
+            opened_at: self.ctx.input(|i| i.time),
             ..Guide::default()
         };
+        self.big.frame_sound = Some(Sound::GuideOpen);
         if over_game {
             if let Some(ipc) = &self.ipc {
                 ipc.set_guide(true);
@@ -124,7 +133,17 @@ impl Launcher {
     /// Closes the guide (and Big Picture over the game): the game hears
     /// its controller again.
     pub(super) fn close_guide(&mut self) {
-        self.big.guide = Guide::default();
+        let was = std::mem::take(&mut self.big.guide);
+        if was.open {
+            self.big.frame_sound = Some(Sound::GuideClose);
+        }
+        if was.open && !was.over_game {
+            self.big.guide = Guide {
+                open: false,
+                closing_at: Some(self.ctx.input(|i| i.time)),
+                ..was
+            };
+        }
         if let Some(ipc) = &self.ipc {
             ipc.set_guide(false);
         }
@@ -342,6 +361,10 @@ impl Launcher {
         let (focus, armed) = (guide.focus.min(items.len().saturating_sub(1)), guide.armed);
         let row_h = 0.058 * h;
         let mut said_recent = false;
+        // The focused row's highlight travels with the frame, under the
+        // rows' words.
+        let slot = painter.add(egui::Shape::Noop);
+        let mut focused_row = None;
         for (i, item) in items.iter().enumerate() {
             if matches!(item, GuideAction::Recent(_)) && !said_recent {
                 said_recent = true;
@@ -360,13 +383,7 @@ impl Launcher {
             );
             y += row_h;
             if i == focus {
-                painter.rect(
-                    r,
-                    CornerRadius::same(4),
-                    Color32::from_rgb(0x2C, 0x2F, 0x36),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+                focused_row = Some(r);
             }
             let (icon, label) = match *item {
                 GuideAction::Resume => (Icon::Back, tr("Volver al juego").to_owned()),
@@ -414,6 +431,26 @@ impl Launcher {
                 theme::regular(0.019 * h),
                 if armed == Some(*item) { WARNING } else { TEXT },
             );
+        }
+        if let Some(r) = focused_row {
+            let now = page_time(ui);
+            // Its spots are the panel's own, so the frame does not trail
+            // behind the panel as it slides.
+            let origin = panel.min.to_vec2();
+            let frame = &mut self.big.guide.ring;
+            self.big.moved |= frame.aim(
+                Spot {
+                    rect: r.translate(-origin),
+                    round: 4.0,
+                },
+                now,
+            );
+            if let Some((spot, alpha, _)) = frame.at(now) {
+                let spot = spot.translate(origin);
+                let fill = Color32::from_rgb(0x2C, 0x2F, 0x36).gamma_multiply(alpha);
+                painter.set(slot, egui::Shape::rect_filled(spot.rect, spot.round, fill));
+                motion::paint_ring(&painter, spot, alpha, ring, accent);
+            }
         }
         painter.text(
             Pos2::new(panel.left() + pad, panel.bottom() - pad),

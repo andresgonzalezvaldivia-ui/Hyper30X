@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use hyper30x_hle::known_pipelines as known;
 
+use crate::progress::{self, Step};
+
 /// Pipelines a process makes before another takes its place: the compiler's
 /// and the translations' memory goes with it.
 const AT_ONCE: usize = 40;
@@ -85,8 +87,13 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
             state.0.push(ms);
             state.1 += usize::from(!there);
             let count = state.0.len();
-            if count.is_multiple_of(1000) {
-                println!("{count} of {}, {:.0} s", all.len(), began.elapsed().as_secs_f64());
+            // About a hundred lines in all, however many there are.
+            if count.is_multiple_of((all.len() / 100).max(1)) {
+                let step = Step::Pipelines {
+                    done: count,
+                    of: all.len(),
+                };
+                println!("{}", progress::line(step));
             }
             drop(state);
             let _ = writeln!(lock(&done_out), "{fingerprint} {}", keys[n]);

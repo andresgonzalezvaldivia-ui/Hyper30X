@@ -19,6 +19,7 @@ mod logo;
 mod pc;
 mod profile;
 mod programs;
+mod progress;
 mod releases;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
@@ -430,7 +431,7 @@ fn prepare(exe: &std::path::Path) -> Result<()> {
         folder.to_owned()
     };
     println!(
-        "Hyper30X: 1/2 traduciendo todos los shaders de {}",
+        "Hyper30X: paso 1 de 2: traduciendo los shaders de {}",
         source.display()
     );
     translate::precompile(vec![source], None, None)?;
@@ -439,12 +440,13 @@ fn prepare(exe: &std::path::Path) -> Result<()> {
     }
     #[cfg(windows)]
     {
-        println!("\nHyper30X: 2/2 creando los pipelines que ya usaste (para el driver)");
+        println!("\nHyper30X: paso 2 de 2: creando los pipelines que ya usaste");
         if let Err(e) = warm::run(None, None, false, true, None) {
             println!("Hyper30X: pipelines: {e:#} (se apuntan al jugar; vuelve a preparar despues)");
         }
     }
     println!("\nHyper30X: listo. El juego cargara mas rapido.");
+    println!("{}", progress::line(progress::Step::Done));
     Ok(())
 }
 

@@ -8,9 +8,11 @@ use eframe::egui::{
 
 use super::super::gamepad::Press;
 use super::super::i18n::tr;
+use super::super::sounds::Sound;
 use super::super::theme::{self, BORDER, MUTED, TEXT};
 use super::keyboard::{Keyboard, Outcome, matches};
-use super::{Launcher, accent_of, clock, hints, nav};
+use super::motion::Spot;
+use super::{Launcher, accent_of, clock, hints, nav, page_time};
 
 /// Games in a row of the results.
 const COLUMNS: usize = 3;
@@ -56,6 +58,7 @@ impl Launcher {
         let w = rect.width();
         let margin = 0.042 * w;
         let ring = (0.0046 * h).max(2.0);
+        let now = page_time(ui);
         let painter = ui.painter().clone();
         painter.text(
             Pos2::new(rect.left() + margin, rect.top() + 0.045 * h),
@@ -116,7 +119,9 @@ impl Launcher {
                 }
             }
         } else if let Some(keyboard) = &mut state.keyboard {
-            match keyboard.update(presses, typed) {
+            let outcome = keyboard.update(presses, typed);
+            self.big.moved |= keyboard.moved;
+            match outcome {
                 Some(Outcome::Done(_)) if !found.is_empty() => {
                     state.in_results = true;
                     state.at = 0;
@@ -129,13 +134,15 @@ impl Launcher {
                 _ => {}
             }
         }
-        if let Some(keyboard) = &mut self.big.search.keyboard
-            && let Some(Outcome::Done(_)) =
-                keyboard.show(ui, keys, accent, quiet || self.big.search.in_results)
-            && !found.is_empty()
-        {
-            self.big.search.in_results = true;
-            self.big.search.at = 0;
+        if let Some(keyboard) = &mut self.big.search.keyboard {
+            let done = keyboard.show(ui, keys, accent, quiet || self.big.search.in_results);
+            if keyboard.clicked {
+                self.big.frame_sound.get_or_insert(Sound::Choose);
+            }
+            if matches!(done, Some(Outcome::Done(_))) && !found.is_empty() {
+                self.big.search.in_results = true;
+                self.big.search.at = 0;
+            }
         }
         self.big.typing = !self.big.search.in_results;
         // The games found.
@@ -172,16 +179,16 @@ impl Launcher {
             );
             let response = ui.interact(tile, Id::new(("buscar", title_id)), Sense::click());
             if response.clicked() && !quiet {
+                self.big.frame_sound.get_or_insert(Sound::Choose);
                 outcome = Some(title_id);
             }
             self.paint_game_tile(&painter, tile, title_id);
             if self.big.search.in_results && i == at {
-                painter.rect_stroke(
-                    tile.expand(ring * 0.5),
-                    CornerRadius::same(4),
-                    Stroke::new(ring, accent),
-                    StrokeKind::Outside,
-                );
+                let spot = Spot {
+                    rect: tile.expand(ring * 0.5),
+                    round: 4.0,
+                };
+                self.big.aim(spot, now);
             }
             if let Some(game) = self.consola.game(title_id) {
                 painter.text(
@@ -204,7 +211,7 @@ impl Launcher {
         };
         hints(&painter, rect, s, self.big.pad.connected(), keys_hint);
         if let Some(title_id) = outcome {
-            self.play_from_home(title_id);
+            self.choose_game(title_id);
         }
     }
 }

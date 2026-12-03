@@ -28,8 +28,9 @@ pub fn is_gpu(code: u32) -> bool {
 }
 
 /// The last entry of a `crashes.log` (entries are separated by blank lines),
-/// at most `max` characters of it.
-pub fn last_entry(log: &Path, max: usize) -> Option<String> {
+/// at most `max` characters of it; none when it says it was written before
+/// `since` (seconds since 1970: the game that ended had not started yet).
+pub fn last_entry(log: &Path, max: usize, since: u64) -> Option<String> {
     let text = std::fs::read_to_string(log).ok()?;
     let entry = text
         .replace("\r\n", "\n")
@@ -38,6 +39,14 @@ pub fn last_entry(log: &Path, max: usize) -> Option<String> {
         .filter(|e| !e.is_empty())
         .last()?
         .to_owned();
+    // "unix time 1795830813, process 37652": when it was written.
+    let written = entry
+        .strip_prefix("unix time ")
+        .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|digits| digits.parse::<u64>().ok());
+    if written.is_some_and(|at| at < since) {
+        return None;
+    }
     Some(if entry.chars().count() > max {
         let cut: String = entry.chars().take(max).collect();
         format!("{cut}…")
@@ -123,11 +132,34 @@ mod tests {
         let log = dir.path().join("crashes.log");
         std::fs::write(&log, "unix time 1\nfirst\n\nunix time 2\nsecond one\n\n").unwrap();
         assert_eq!(
-            last_entry(&log, 100).as_deref(),
+            last_entry(&log, 100, 0).as_deref(),
             Some("unix time 2\nsecond one")
         );
-        assert_eq!(last_entry(&log, 6).as_deref(), Some("unix t…"));
-        assert_eq!(last_entry(&dir.path().join("none.log"), 100), None);
+        assert_eq!(last_entry(&log, 6, 0).as_deref(), Some("unix t…"));
+        assert_eq!(last_entry(&dir.path().join("none.log"), 100, 0), None);
+    }
+
+    #[test]
+    fn an_entry_from_before_the_game_started_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("crashes.log");
+        std::fs::write(
+            &log,
+            "unix time 100, process 1\nold\n\nunix time 200, process 2\nnew\n",
+        )
+        .unwrap();
+        assert_eq!(
+            last_entry(&log, 100, 150).as_deref(),
+            Some("unix time 200, process 2\nnew")
+        );
+        // Days old, of another game: not this one's.
+        assert_eq!(last_entry(&log, 100, 250), None);
+        // An entry that does not say when: kept.
+        std::fs::write(&log, "something else\n").unwrap();
+        assert_eq!(
+            last_entry(&log, 100, 250).as_deref(),
+            Some("something else")
+        );
     }
 
     #[test]

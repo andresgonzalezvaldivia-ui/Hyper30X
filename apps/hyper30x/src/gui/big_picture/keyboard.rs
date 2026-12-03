@@ -45,6 +45,10 @@ pub struct Keyboard {
     row: usize,
     col: usize,
     shift: bool,
+    /// Whether the last `update` took the focus to another key.
+    pub moved: bool,
+    /// Whether the last `show` took a click on a key.
+    pub clicked: bool,
 }
 
 impl Keyboard {
@@ -56,11 +60,21 @@ impl Keyboard {
             row: 0,
             col: 0,
             shift: false,
+            moved: false,
+            clicked: false,
         }
     }
 
     /// The presses and what the PC's keyboard `typed`; the outcome, once.
     pub fn update(&mut self, presses: &[Press], typed: &[String]) -> Option<Outcome> {
+        let key = (self.row, self.col);
+        let outcome = self.hear(presses, typed);
+        self.moved = (self.row, self.col) != key;
+        outcome
+    }
+
+    /// What `update` does with the presses and the text.
+    fn hear(&mut self, presses: &[Press], typed: &[String]) -> Option<Outcome> {
         for text in typed {
             for c in text.chars() {
                 self.push(c);
@@ -153,6 +167,7 @@ impl Keyboard {
         accent: Color32,
         quiet: bool,
     ) -> Option<Outcome> {
+        self.clicked = false;
         let painter = ui.painter().clone();
         let gap = rect.width() * 0.008;
         let rows = ROWS.len() + 1;
@@ -190,6 +205,7 @@ impl Keyboard {
                 x = r.right() + gap;
                 let response = ui.interact(r, Id::new(("teclado", row, col)), Sense::click());
                 if response.clicked() && !quiet {
+                    self.clicked = true;
                     self.row = row;
                     self.col = col;
                     outcome = self.press_key().or(outcome);

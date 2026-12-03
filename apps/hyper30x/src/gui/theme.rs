@@ -28,6 +28,8 @@ pub const ACCENT: Color32 = Color32::from_rgb(0x3D, 0x84, 0xF5);
 pub const OK: Color32 = Color32::from_rgb(0x4C, 0xB7, 0x82);
 pub const WARNING: Color32 = Color32::from_rgb(0xE0, 0xA4, 0x3A);
 pub const ERROR: Color32 = Color32::from_rgb(0xE5, 0x5F, 0x6B);
+/// The Gold Edition's name.
+pub const GOLD: Color32 = Color32::from_rgb(0xE2, 0xB5, 0x3E);
 
 const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
