@@ -1128,11 +1128,7 @@ impl Launcher {
         command.args(&start.args).current_dir(&start.dir);
         // Only the engine's own switches: none of Hyper30X's, none left over.
         for (name, _) in std::env::vars_os() {
-            let text = name.to_string_lossy();
-            if text.starts_with("HYPER30X_")
-                || text.starts_with("VICTORY_")
-                || text.starts_with("MIMALLOC_")
-            {
+            if crate::engines::leftover(&name.to_string_lossy()) {
                 command.env_remove(&name);
             }
         }
@@ -1240,7 +1236,7 @@ impl Launcher {
             _ => String::new(),
         };
         let own = self.data_dir.join("motores").join(engine.id);
-        // VIctory-NVIDIA keeps its saves in `data` under its folder.
+        // Darner keeps its saves in `data` under its folder.
         [own.join(&title), own.join("data").join(&title)]
             .into_iter()
             .map(|dir| dir.join("crashes.log"))
@@ -2614,17 +2610,20 @@ impl Launcher {
                 if !installed {
                     detail.push_str(&format!("\n{}", i18n::tr("No incluido en esta copia")));
                 }
+                // What an engine not made for the PC's card says of it.
+                let only = match engine.cards {
+                    _ if suits => None,
+                    engines::Cards::Nvidia => Some("Solo NVIDIA"),
+                    engines::Cards::Amd => Some("Solo AMD"),
+                    engines::Cards::Any => None,
+                };
                 let title = if suits && std::ptr::eq(engine, engines::default_for(vendor)) {
                     format!(
                         "{}  ·  {}",
                         engine.name,
                         i18n::tr("Recomendado para tu tarjeta")
                     )
-                } else if !suits {
-                    let only = match engine.cards {
-                        engines::Cards::Nvidia => "Solo NVIDIA",
-                        engines::Cards::Amd => "Solo AMD",
-                    };
+                } else if let Some(only) = only {
                     format!("{}  ·  {}", engine.name, i18n::tr(only))
                 } else {
                     engine.name.to_owned()

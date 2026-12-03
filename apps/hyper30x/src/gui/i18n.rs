@@ -587,8 +587,8 @@ const PAIRS: &[(&str, &str)] = &[
         "For Radeon RX 6000 or newer, with settings for the PC's VRAM, RAM and threads (its launcher's). Runs from 8 GB of VRAM and 16 GB of RAM.",
     ),
     (
-        "Para GeForce: DLSS y su generación de frames (con los archivos de NVIDIA, que pide al empezar), menú F1 en el juego. En una Radeon (RX 6950 XT, 32 GB) se cerró al empezar la partida.",
-        "For GeForce: DLSS and its frame generation (with NVIDIA's files, which it asks for at the start), F1 menu in the game. On a Radeon (RX 6950 XT, 32 GB) it closed when play started.",
+        "El sucesor de VIctory-NVIDIA, para AMD y NVIDIA: en una RX 6950 XT con 32 GB dio unos 17 FPS jugando. Con NVIDIA usa DLSS (con los archivos de NVIDIA, que pide al empezar); menú F1 en el juego.",
+        "VIctory-NVIDIA's successor, for AMD and NVIDIA: on an RX 6950 XT with 32 GB it gave about 17 FPS in play. On NVIDIA it uses DLSS (with NVIDIA's files, which it asks for at the start); F1 menu in the game.",
     ),
     ("Recomendado para tu tarjeta", "Recommended for your card"),
     ("En uso", "In use"),

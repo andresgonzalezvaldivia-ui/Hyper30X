@@ -325,7 +325,7 @@ mod tests {
     fn an_engines_own_key_is_left_to_it() {
         let prefs = PadPrefs::default();
         assert_eq!(hotkeys(&prefs, &[]), [(GUIDE_ID, 0x70), (CAPTURE_ID, 0x7B)]);
-        // VIctory-NVIDIA's menu is F1.
+        // Darner's menu is F1.
         assert_eq!(hotkeys(&prefs, &[0x70]), [(CAPTURE_ID, 0x7B)]);
     }
 

@@ -64,7 +64,7 @@ usar = true
 # system's.
 idioma = "es"
 # The engine the game runs on: "hyper-amd", "hyper-nvidia", "belobug",
-# "victory-amd" or "victory-nvidia" (the launcher's Motor page). Unset: Hyper
+# "victory-amd" or "darner" (the launcher's Motor page). Unset: Hyper
 # for the PC's card.
 motor = "hyper-amd"
 # The launcher opens in Big Picture: full screen, for a controller (A to

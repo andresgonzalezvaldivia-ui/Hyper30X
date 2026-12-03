@@ -1,11 +1,12 @@
 //! The engines the game can run on (the launcher's Motor page): Hyper, this
 //! program's own, tuned for AMD or for NVIDIA cards, and builds of other
-//! authors' forks of VIctory, bundled beside it (`motores\<id>\victory.exe`)
-//! and started the way their authors start them: Belobug's (its
+//! authors' forks of VIctory, bundled beside it (`motores\<id>\<its
+//! program>`) and started the way their authors start them: Belobug's (its
 //! `scripts/play.ps1`), eikkapine's victory-amd (its launcher's settings for
-//! the PC, `release/VIctory.ps1`) and trustno1-coder's VIctory-NVIDIA (its
-//! own `play`). Each keeps its cache and saves in folders of its own under
-//! Hyper30X's (`motores\<id>`), apart from Hyper's and from each other.
+//! the PC, `release/VIctory.ps1`) and TrustNo1's Darner, VIctory-NVIDIA's
+//! successor (its own `play`). Each keeps its cache and saves in folders of
+//! its own under Hyper30X's (`motores\<id>`), apart from Hyper's and from
+//! each other.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,8 @@ use hyper30x_gpu::adapter::{AMD, NVIDIA};
 pub enum Cards {
     Amd,
     Nvidia,
+    /// Both.
+    Any,
 }
 
 pub struct Engine {
@@ -33,6 +36,8 @@ pub struct Engine {
     pub source: &'static str,
     /// Hyper30X's own: no folder of its own.
     pub builtin: bool,
+    /// Its program in `motores\<id>` (empty for Hyper's own).
+    pub program: &'static str,
     /// Keys it uses itself (virtual-key codes): the launcher does not take
     /// them (the guide's, the capture's) while it runs.
     pub own_keys: &'static [u8],
@@ -48,6 +53,7 @@ pub const ENGINES: &[Engine] = &[
         about: "El de Hyper30X: Belobug con las mejoras medidas en un Ryzen 9 5950X con una RX 6950 XT, el modo de poca memoria y las teclas de GTA V.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
         builtin: true,
+        program: "",
         own_keys: &[],
     },
     Engine {
@@ -59,6 +65,7 @@ pub const ENGINES: &[Engine] = &[
         about: "El de Hyper30X para NVIDIA: sin los parches que leen la memoria del juego a través del bus (en NVIDIA bajan a 3 FPS, según VIctory-NVIDIA). Sin probar en una NVIDIA.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
         builtin: true,
+        program: "",
         own_keys: &[],
     },
     Engine {
@@ -70,6 +77,7 @@ pub const ENGINES: &[Engine] = &[
         about: "La base de Hyper30X tal cual, con los ajustes de su scripts/play.ps1 y, con menos de 64 GB de RAM, su modo de poca memoria (sin él, en un PC de 32 GB la GPU se cae al empezar). Su repositorio ya no está en GitHub; esta es su última versión.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug",
         builtin: false,
+        program: "victory.exe",
         own_keys: &[],
     },
     Engine {
@@ -81,24 +89,33 @@ pub const ENGINES: &[Engine] = &[
         about: "Para Radeon RX 6000 o más nueva, con ajustes según la VRAM, la RAM y los hilos del PC (los de su lanzador). Va desde 8 GB de VRAM y 16 GB de RAM.",
         source: "https://github.com/eikkapine/victory-amd",
         builtin: false,
+        program: "victory.exe",
         own_keys: &[],
     },
     Engine {
-        id: "victory-nvidia",
-        name: "VIctory-NVIDIA",
-        author: "trustno1-coder",
-        version: "v2026.11.30.02",
-        cards: Cards::Nvidia,
-        about: "Para GeForce: DLSS y su generación de frames (con los archivos de NVIDIA, que pide al empezar), menú F1 en el juego. En una Radeon (RX 6950 XT, 32 GB) se cerró al empezar la partida.",
-        source: "https://github.com/trustno1-coder/VIctory-NVIDIA",
+        id: "darner",
+        name: "Darner",
+        author: "TrustNo1",
+        version: "v2026.12.02.02",
+        cards: Cards::Any,
+        about: "El sucesor de VIctory-NVIDIA, para AMD y NVIDIA: en una RX 6950 XT con 32 GB dio unos 17 FPS jugando. Con NVIDIA usa DLSS (con los archivos de NVIDIA, que pide al empezar); menú F1 en el juego.",
+        source: "https://codefloe.com/TrustNo1/Darner",
         builtin: false,
+        program: "darner.exe",
         // Its menu.
         own_keys: &[0x70],
     },
 ];
 
+/// Engines whose id changed: a config that names the old one gets the new.
+const RENAMED: &[(&str, &str)] = &[("victory-nvidia", "darner")];
+
 /// The engine named `id`.
 pub fn by_id(id: &str) -> Option<&'static Engine> {
+    let id = RENAMED
+        .iter()
+        .find(|(old, _)| *old == id)
+        .map_or(id, |(_, new)| new);
     ENGINES.iter().find(|e| e.id == id)
 }
 
@@ -113,9 +130,10 @@ pub fn cards_of(vendor: Option<u32>) -> Cards {
 
 /// Hyper for the PC's card: the default engine.
 pub fn default_for(vendor: Option<u32>) -> &'static Engine {
-    match cards_of(vendor) {
-        Cards::Nvidia => &ENGINES[1],
-        Cards::Amd => &ENGINES[0],
+    if cards_of(vendor) == Cards::Nvidia {
+        &ENGINES[1]
+    } else {
+        &ENGINES[0]
     }
 }
 
@@ -127,7 +145,18 @@ pub fn chosen(id: Option<&str>, vendor: Option<u32>) -> &'static Engine {
 /// Whether `engine` is made for the PC's card (an unknown one counts as AMD,
 /// what Hyper30X is made for).
 pub fn suits(engine: &Engine, vendor: Option<u32>) -> bool {
-    engine.cards == cards_of(vendor) || (vendor.is_some_and(|v| v != AMD && v != NVIDIA))
+    engine.cards == Cards::Any
+        || engine.cards == cards_of(vendor)
+        || (vendor.is_some_and(|v| v != AMD && v != NVIDIA))
+}
+
+/// The prefixes of the switches Hyper30X and the engines read.
+const SWITCHES: &[&str] = &["HYPER30X_", "VICTORY_", "DARNER_", "MIMALLOC_"];
+
+/// Whether a variable of the launcher's environment is a switch of Hyper30X
+/// or of an engine, which a start does not pass on: each start sets its own.
+pub fn leftover(name: &str) -> bool {
+    SWITCHES.iter().any(|prefix| name.starts_with(prefix))
 }
 
 /// The folder the bundled engines are in: `motores` beside this program.
@@ -140,7 +169,7 @@ pub fn program(engine: &Engine) -> Option<PathBuf> {
     if engine.builtin {
         return None;
     }
-    Some(root()?.join(engine.id).join("victory.exe"))
+    Some(root()?.join(engine.id).join(engine.program))
 }
 
 /// Whether `engine` is here: Hyper always, the others when bundled.
@@ -196,7 +225,7 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
     let (args, env) = match engine.id {
         "belobug" => belobug(wanted, &cache, &data, &game_dir),
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
-        _ => victory_nvidia(wanted, &data),
+        _ => darner(wanted, &data),
     };
     Start {
         program,
@@ -544,12 +573,11 @@ fn victory_amd(
     (args, env)
 }
 
-/// VIctory-NVIDIA v2026.11.30.02: its own `play`, with everything of its
-/// (cache, saves, logs, NVIDIA's files) under one folder of Hyper30X's
-/// (`VICTORY_HOME`: by default it goes to %LOCALAPPDATA%). DLSS on an
-/// NVIDIA card, off on another; the size, the console and the frame rate
-/// as asked.
-fn victory_nvidia(w: &Wanted, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+/// Darner v2026.12.02.02: its own `play`, with everything of its (cache,
+/// saves, logs, NVIDIA's files) under one folder of Hyper30X's
+/// (`DARNER_HOME`: by default it goes to %LOCALAPPDATA%). DLSS on an NVIDIA
+/// card, off on another; the size, the console and the frame rate as asked.
+fn darner(w: &Wanted, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
     let res = match w.output {
         Some((width, _)) if width >= 3840 => "4k",
         Some((width, _)) if width <= 1920 => "1080to1440",
@@ -570,17 +598,17 @@ fn victory_nvidia(w: &Wanted, data: &Path) -> (Vec<OsString>, Vec<(String, Strin
         "--fps".into(),
         if w.unlocked_fps { "1000" } else { "30" }.into(),
         "--set".into(),
-        format!("VICTORY_PANEL={}", u8::from(w.fps_counter)).into(),
+        format!("DARNER_PANEL={}", u8::from(w.fps_counter)).into(),
         "--set".into(),
-        format!("VICTORY_FULLSCREEN={}", u8::from(w.fullscreen)).into(),
+        format!("DARNER_FULLSCREEN={}", u8::from(w.fullscreen)).into(),
     ];
     if w.series_s {
         args.push("--series-s".into());
     }
     if w.ray_tracing {
-        args.extend(["--set".into(), "VICTORY_BVH_BUILDER=1".into()]);
+        args.extend(["--set".into(), "DARNER_BVH_BUILDER=1".into()]);
     }
-    (args, vec![("VICTORY_HOME".into(), path_string(data))])
+    (args, vec![("DARNER_HOME".into(), path_string(data))])
 }
 
 #[cfg(test)]
@@ -626,7 +654,7 @@ mod tests {
         assert_eq!(chosen(Some("belobug"), Some(NVIDIA)).id, "belobug");
         assert_eq!(chosen(Some("otro"), Some(NVIDIA)).id, "hyper-nvidia");
         assert!(suits(by_id("victory-amd").unwrap(), Some(AMD)));
-        assert!(!suits(by_id("victory-nvidia").unwrap(), Some(AMD)));
+        assert!(!suits(by_id("belobug").unwrap(), Some(NVIDIA)));
     }
 
     #[test]
@@ -707,13 +735,17 @@ mod tests {
     }
 
     #[test]
-    fn victory_nvidia_plays_without_dlss_on_an_amd_card() {
+    fn darner_plays_without_dlss_on_an_amd_card() {
         let (exe, dirs) = (
             Path::new(r"D:\Juego\game_scarlett_master.exe"),
             Path::new(r"D:\Datos"),
         );
-        let engine = by_id("victory-nvidia").unwrap();
-        let start = start_at(engine, &wanted(exe, dirs), "victory.exe".into(), ".".into());
+        let start = start_at(
+            by_id("darner").unwrap(),
+            &wanted(exe, dirs),
+            "darner.exe".into(),
+            ".".into(),
+        );
         let args: Vec<_> = start
             .args
             .iter()
@@ -722,21 +754,78 @@ mod tests {
         assert_eq!(args[..2], ["play", r"D:\Juego\game_scarlett_master.exe"]);
         assert!(args.windows(2).any(|p| p == ["--dlss", "off"]));
         assert!(args.windows(2).any(|p| p == ["--res", "1080to1440"]));
+        assert!(args.windows(2).any(|p| p == ["--set", "DARNER_PANEL=1"]));
+        assert!(
+            args.windows(2)
+                .any(|p| p == ["--set", "DARNER_FULLSCREEN=1"])
+        );
         assert_eq!(
-            value(&start, "VICTORY_HOME"),
-            Some(r"D:\Datos\motores\victory-nvidia")
+            value(&start, "DARNER_HOME"),
+            Some(r"D:\Datos\motores\darner")
+        );
+    }
+
+    #[test]
+    fn darner_uses_dlss_on_an_nvidia_card() {
+        let (exe, dirs) = (
+            Path::new(r"D:\Juego\game_scarlett_master.exe"),
+            Path::new(r"D:\Datos"),
         );
         let nvidia = Wanted {
             vendor: Some(NVIDIA),
             ..wanted(exe, dirs)
         };
-        let start = start_at(engine, &nvidia, "victory.exe".into(), ".".into());
+        let start = start_at(
+            by_id("darner").unwrap(),
+            &nvidia,
+            "darner.exe".into(),
+            ".".into(),
+        );
         assert!(start.args.windows(2).any(|p| p == ["--dlss", "quality"]));
     }
 
     #[test]
-    fn victory_nvidia_keeps_its_menu_key() {
-        assert_eq!(by_id("victory-nvidia").unwrap().own_keys, [0x70]);
+    fn the_old_victory_nvidia_choice_is_darner() {
+        assert_eq!(chosen(Some("victory-nvidia"), Some(AMD)).id, "darner");
+        assert!(by_id("victory-nvidia").is_some_and(|e| e.id == "darner"));
+    }
+
+    #[test]
+    fn darner_suits_both_cards() {
+        let darner = by_id("darner").unwrap();
+        assert!(suits(darner, Some(AMD)) && suits(darner, Some(NVIDIA)));
+    }
+
+    #[test]
+    fn each_engine_names_its_program() {
+        let root = root().unwrap();
+        assert_eq!(
+            program(by_id("darner").unwrap()),
+            Some(root.join("darner").join("darner.exe"))
+        );
+        assert_eq!(
+            program(by_id("belobug").unwrap()),
+            Some(root.join("belobug").join("victory.exe"))
+        );
+    }
+
+    #[test]
+    fn leftover_switches_of_every_engine_are_cleared() {
+        for name in [
+            "HYPER30X_FAST",
+            "VICTORY_THIN",
+            "DARNER_PANEL",
+            "MIMALLOC_PURGE_DELAY",
+        ] {
+            assert!(leftover(name), "{name}");
+        }
+        assert!(!leftover("PATH"));
+        assert!(!leftover("LOCALAPPDATA"));
+    }
+
+    #[test]
+    fn darner_keeps_its_menu_key() {
+        assert_eq!(by_id("darner").unwrap().own_keys, [0x70]);
         assert!(
             ENGINES
                 .iter()

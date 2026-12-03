@@ -10,6 +10,14 @@ pub struct Release {
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "1.4.0",
+        date: "2026-12-03",
+        title: "Darner",
+        notes: &[
+            "Darner, de TrustNo1, en Motor: el sucesor de VIctory-NVIDIA, para AMD y para NVIDIA (en una RX 6950 XT con 32 GB dio unos 17 FPS jugando). Ocupa el sitio de VIctory-NVIDIA: si lo tenías elegido, ahora arranca Darner. Su F1 sigue siendo su menú.",
+        ],
+    },
+    Release {
         version: "1.3.0",
         date: "2026-12-02",
         title: "Gold Edition",

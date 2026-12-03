@@ -128,9 +128,10 @@ En la ventana de escritorio:
   - **victory-amd** de [eikkapine](https://github.com/eikkapine/victory-amd)
     (v2026.11.30.7): Radeon RX 6000 o más nueva, con los ajustes que su
     lanzador elige por la VRAM, la RAM y los hilos (desde 8 GB y 16 GB).
-  - **VIctory-NVIDIA** de [trustno1-coder](https://github.com/trustno1-coder/VIctory-NVIDIA)
-    (v2026.11.30.02): GeForce, DLSS y su generación de frames, menú F1; en
-    una Radeon va sin DLSS.
+  - **Darner** de [TrustNo1](https://codefloe.com/TrustNo1/Darner)
+    (v2026.12.02.02), el sucesor de VIctory-NVIDIA, para las dos marcas: con
+    una GeForce, DLSS y su generación de frames; en una Radeon va sin DLSS (en
+    una RX 6950 XT con 32 GB, unos 17 FPS jugando). Menú F1.
 
   Los tres últimos van compilados sin cambios en `motores\<motor>\` (con su
   licencia GPL-3.0 y dónde está su código, `FUENTE.txt`), arrancan con sus
@@ -229,10 +230,10 @@ Xbox Game Bar el interruptor que la abre con ese botón (**Ajustes → Mando →
 Game Bar de Windows** lleva ahí). Con la Game Bar encendida, F1 y Vista +
 Menú mantenidos siguen abriendo la guía.
 
-**Motores de otros autores** (Belobug, victory-amd y VIctory-NVIDIA): la
+**Motores de otros autores** (Belobug, victory-amd y Darner): la
 guía se ve encima del juego, pero el juego también recibe lo que pulses
 mientras está abierta y no sabe tu nombre; el contador de FPS es el suyo, con
-su tecla. El F1 de VIctory-NVIDIA sigue siendo su menú: con ese motor, la
+su tecla. El F1 de Darner sigue siendo su menú: con ese motor, la
 guía se abre con el mando (o con otra tecla elegida en Ajustes → Mando).
 
 ### Setup
@@ -453,9 +454,12 @@ git conserva el orden de los cambios, sus autores y sus fechas.
     `motor/belobug` de este.
   - **[eikkapine/victory-amd](https://github.com/eikkapine/victory-amd)**
     (v2026.11.30.7), con los ajustes de su lanzador (`release/VIctory.ps1`).
-  - **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**
-    (v2026.11.30.02), con su propio `play`; la idea de dejar fuera de NVIDIA
-    los parches que leen a través del bus (ffe92c57) es suya.
+  - **[TrustNo1/Darner](https://codefloe.com/TrustNo1/Darner)**
+    (v2026.12.02.02), con su propio `play`; su código también va en la rama
+    `motor/darner` de este, y sus créditos en `motores\darner\CREDITS.md`.
+- **[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA)**,
+  la versión anterior de Darner: la idea de dejar fuera de NVIDIA los parches
+  que leen a través del bus (ffe92c57) es suya.
 - Los sonidos de Big Picture, en la carpeta `sonidos\` junto al exe: los de
   *[Interface Sounds](https://kenney.nl/assets/interface-sounds)*, de
   [Kenney](https://www.kenney.nl) (CC0, dominio público); `sonidos\LICENCIA.txt`
