@@ -6,8 +6,8 @@
 # from -Engines\sonidos, with their LICENCIA.txt) and, under motores\, the
 # engines of other authors the Motor page offers (built from their source
 # beside the repository, in -Engines: src\<id> and
-# target\<id>\release\victory.exe), each with its licence and where its
-# source is. dist\ is not committed.
+# target\<id>\release\<its program>), each with its licence, its credits when
+# it has them and where its source is. dist\ is not committed.
 param([switch] $NoBuild, [string] $Engines = 'D:\Hyper30X-motores')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -29,14 +29,14 @@ Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
 # The engines of other authors: GPL-3.0 like Hyper30X; their source is where
 # FUENTE.txt says (Belobug's, whose repository is gone, in this repository's
-# motor/belobug branch).
+# motor/belobug branch; Darner's also in its motor/darner branch).
 $bundled = @(
-    @{ Id = 'belobug'; Source = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug'; Build = '--features diagnostics' },
-    @{ Id = 'victory-amd'; Source = 'https://github.com/eikkapine/victory-amd'; Build = '' },
-    @{ Id = 'victory-nvidia'; Source = 'https://github.com/trustno1-coder/VIctory-NVIDIA'; Build = '' }
+    @{ Id = 'belobug'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug'; Build = '--features diagnostics' },
+    @{ Id = 'victory-amd'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/eikkapine/victory-amd'; Build = '' },
+    @{ Id = 'darner'; Exe = 'darner.exe'; Package = 'darner'; Source = 'https://codefloe.com/TrustNo1/Darner (también en https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/darner)'; Build = '' }
 )
 foreach ($e in $bundled) {
-    $built = "$Engines\target\$($e.Id)\release\victory.exe"
+    $built = "$Engines\target\$($e.Id)\release\$($e.Exe)"
     $src = "$Engines\src\$($e.Id)"
     if (-not (Test-Path $built) -or -not (Test-Path "$src\LICENSE")) {
         Write-Warning "engine $($e.Id) not built (no $built): left out"
@@ -44,15 +44,16 @@ foreach ($e in $bundled) {
     }
     $dir = "$out\motores\$($e.Id)"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    Copy-Item $built "$dir\victory.exe"
+    Copy-Item $built "$dir\$($e.Exe)"
     Copy-Item "$src\LICENSE" "$dir\LICENSE"
+    if (Test-Path "$src\CREDITS.md") { Copy-Item "$src\CREDITS.md" "$dir\CREDITS.md" }
     $commit = (git -C $src rev-parse HEAD).Trim()
     # Through cmd: a tagless commit's complaint on stderr would stop this
     # script in Windows PowerShell.
     $tag = cmd /c "git -C `"$src`" describe --tags --exact-match 2>nul"
     Set-Content -Path "$dir\FUENTE.txt" -Encoding UTF8 -Value @"
-Motor $($e.Id) para Hyper30X: victory.exe compilado sin cambios de su código
-fuente, con cargo build --release --locked -p victory$(if ($e.Build) { " $($e.Build)" }).
+Motor $($e.Id) para Hyper30X: $($e.Exe) compilado sin cambios de su código
+fuente, con cargo build --release --locked -p $($e.Package)$(if ($e.Build) { " $($e.Build)" }).
 Código fuente: $($e.Source)
 Versión: $(if ($tag) { "$tag, " })commit $commit
 Licencia: GPL-3.0 (LICENSE, al lado).
