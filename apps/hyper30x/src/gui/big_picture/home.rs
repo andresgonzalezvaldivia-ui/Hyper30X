@@ -3,7 +3,8 @@
 //! - The chosen game's own 1920x1080 picture fills the screen. Two flat
 //!   dark layers lower down keep the text readable.
 //! - The top bar holds the profile (picture, name, points), the round
-//!   buttons (Mis juegos, Logros, Capturas, Mods, Buscar, Ajustes), the
+//!   buttons (Mis juegos, Logros, Capturas, Mods, Progreso, Buscar,
+//!   Ajustes), the
 //!   controller, its battery and the time.
 //! - Below, the row of games: the last played big, with its name, and the
 //!   others small, each its own logo. Then four wide cards.
@@ -29,11 +30,12 @@ use crate::title::XboxTitle;
 /// The games the row shows, the last played first.
 const ROW_GAMES: usize = 10;
 /// The round buttons after the profile, and the page each opens.
-pub(super) const BUTTONS: [(Icon, Screen); 6] = [
+pub(super) const BUTTONS: [(Icon, Screen); 7] = [
     (Icon::Books, Screen::Games),
     (Icon::Trophy, Screen::Achievements),
     (Icon::Camera, Screen::Captures),
     (Icon::Piece, Screen::Mods),
+    (Icon::Chart, Screen::Progress),
     (Icon::Search, Screen::Search),
     (Icon::Gear, Screen::Settings),
 ];

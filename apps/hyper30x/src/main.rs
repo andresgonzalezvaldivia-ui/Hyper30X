@@ -20,6 +20,7 @@ mod gui;
 mod inspect;
 mod logo;
 mod pc;
+mod portwatch;
 mod profile;
 mod programs;
 mod progress;

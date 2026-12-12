@@ -137,23 +137,28 @@ impl Downloads {
     }
 }
 
-/// Why one could not be brought or put in, in words.
-fn why(error: &Error) -> String {
-    match error {
-        Error::Fetch(Failed::Net(code)) => i18n::trf(
+/// Why a page could not be read, in words.
+pub(super) fn why_not(failed: &Failed) -> String {
+    match failed {
+        Failed::Net(code) => i18n::trf(
             "no pude conectar con su página; mira tu conexión (error {code})",
             &[("code", code)],
         ),
-        Error::Fetch(Failed::Page(code)) => {
-            i18n::trf("su página respondió {code}", &[("code", code)])
-        }
+        Failed::Page(code) => i18n::trf("su página respondió {code}", &[("code", code)]),
+        Failed::Changed => i18n::tr("lo que llegó no es lo que esperaba").to_owned(),
+        Failed::Stopped => i18n::tr("descarga cancelada").to_owned(),
+        Failed::Disk(e) => e.to_string(),
+    }
+}
+
+/// Why one could not be brought or put in, in words.
+fn why(error: &Error) -> String {
+    match error {
         Error::Fetch(Failed::Changed) | Error::Zip(Broken::NotAZip) => {
             i18n::tr("lo que llegó no es el archivo que conozco, y no lo instalo").to_owned()
         }
-        Error::Fetch(Failed::Stopped) => i18n::tr("descarga cancelada").to_owned(),
-        Error::Zip(Broken::Disk(e)) | Error::Fetch(Failed::Disk(e)) | Error::Disk(e) => {
-            e.to_string()
-        }
+        Error::Fetch(failed) => why_not(failed),
+        Error::Zip(Broken::Disk(e)) | Error::Disk(e) => e.to_string(),
         Error::Zip(Broken::Name(name) | Broken::Unread(name) | Broken::Damaged(name)) => i18n::trf(
             "el archivo está dañado ({name}), y no lo instalo",
             &[("name", name)],

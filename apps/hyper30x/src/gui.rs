@@ -23,6 +23,7 @@ mod extras_page;
 mod gamepad;
 mod global_input;
 pub mod i18n;
+mod progress_page;
 mod setup;
 mod sounds;
 mod theme;
@@ -117,6 +118,7 @@ enum Page {
     Play,
     Engine,
     Mods,
+    Progress,
     Keys,
     Releases,
     Settings,
@@ -272,6 +274,8 @@ struct Launcher {
     sounds: sounds::Sounds,
     /// The mods and the components, and their downloads.
     extras: extras_page::Extras,
+    /// How far the ports have come.
+    watch: crate::portwatch::Watch,
 }
 
 /// What else `action`'s key works at the same time, by the control of the
@@ -360,12 +364,13 @@ impl Launcher {
         let gpu = hyper30x_gpu::adapter::preferred_gpu();
         let engine =
             crate::engines::chosen(config.engine.as_deref(), gpu.as_ref().map(|g| g.vendor));
-        // `HYPER30X_LAUNCHER_PAGE=motor|mods|teclas|versiones|config`: opens on
+        // `HYPER30X_LAUNCHER_PAGE=motor|mods|progreso|teclas|versiones|config`: opens on
         // that page (for checking the window).
         let (consola, loaded) = crate::consola::load(&config.data_dir);
         let page = match std::env::var("HYPER30X_LAUNCHER_PAGE").as_deref() {
             Ok("motor") => Page::Engine,
             Ok("mods") => Page::Mods,
+            Ok("progreso") => Page::Progress,
             Ok("teclas") => Page::Keys,
             Ok("versiones") => Page::Releases,
             Ok("config" | "ajustes") => Page::Settings,
@@ -416,6 +421,7 @@ impl Launcher {
             cache_dir: config.cache_dir.clone(),
             data_dir: config.data_dir.clone(),
             extras: extras_page::Extras::new(&config.data_dir),
+            watch: crate::portwatch::Watch::new(&config.data_dir),
             saved: Settings {
                 profile: None,
                 keys: Default::default(),
@@ -1495,6 +1501,7 @@ impl eframe::App for Launcher {
         self.poll_afmf();
         self.poll_closing();
         self.poll_extras();
+        self.watch.poll(std::time::SystemTime::now());
         match self.mode {
             Mode::BigPicture => self.big_picture(ctx),
             Mode::Desktop => self.desktop(ctx),
@@ -1552,6 +1559,7 @@ impl Launcher {
                             Page::Play => self.play(ui),
                             Page::Engine => self.engines_page(ui),
                             Page::Mods => self.mods_page(ui),
+                            Page::Progress => self.progress_page(ui),
                             Page::Keys => self.keys(ui),
                             Page::Releases => self.releases(ui),
                             Page::Settings => self.settings(ui),
@@ -1601,6 +1609,7 @@ impl Launcher {
             (Page::Play, "Jugar"),
             (Page::Engine, "Motor"),
             (Page::Mods, "Mods"),
+            (Page::Progress, "Progreso"),
             (Page::Keys, "Teclas"),
             (Page::Settings, "Config"),
             (Page::Releases, "Versiones"),

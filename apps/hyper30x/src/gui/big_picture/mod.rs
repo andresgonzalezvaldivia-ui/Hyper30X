@@ -6,7 +6,7 @@
 //! It opens with the logo, then the home: the player and the shortcuts
 //! above, the row of games with the chosen one's art behind, the cards
 //! below. Its pages (Mis juegos, Buscar, Perfil, Logros, Capturas, Ajustes,
-//! Controles, Mods) go back with B (or Esc); A (or Enter) chooses. The guide (the
+//! Controles, Mods, Progreso) go back with B (or Esc); A (or Enter) chooses. The guide (the
 //! centre button, F1) opens over the page, or over the game in the overlay.
 //! Playing says "Iniciando juego…" and "Entrando…" once the game's window
 //! is up, then hands the screen to the game; when the game ends it comes
@@ -29,6 +29,7 @@ mod nav;
 mod notices;
 mod overlay;
 mod player;
+mod progress;
 mod search;
 mod settings;
 mod terminal;
@@ -157,6 +158,7 @@ enum Screen {
     Settings,
     Controls,
     Mods,
+    Progress,
     /// A game's page.
     Game,
     Launching,
@@ -593,6 +595,7 @@ impl Launcher {
                         Screen::Settings => self.settings_page(ui, page, s, p),
                         Screen::Controls => self.controls_page(ui, page, s, p),
                         Screen::Mods => self.big_mods_page(ui, page, s, p, q),
+                        Screen::Progress => self.big_progress_page(ui, page, s, p),
                         Screen::Search => {
                             let typed = std::mem::take(&mut self.big.typed);
                             self.search_page(ui, page, s, p, &typed, q);
@@ -1158,7 +1161,7 @@ pub(super) fn look_only() -> bool {
     *ON.get_or_init(|| std::env::var_os("HYPER30X_BIG_LOOK").is_some_and(|v| v == "1"))
 }
 
-/// `HYPER30X_BIG_PAGE=juegos|buscar|perfil|logros|capturas|ajustes|controles|mods|juego|preparar|guia`:
+/// `HYPER30X_BIG_PAGE=juegos|buscar|perfil|logros|capturas|ajustes|controles|mods|progreso|juego|preparar|guia`:
 /// Big Picture opens on that page (for checking it), else on the home.
 fn first_page() -> Screen {
     match std::env::var("HYPER30X_BIG_PAGE").as_deref() {
@@ -1170,6 +1173,7 @@ fn first_page() -> Screen {
         Ok("ajustes") => Screen::Settings,
         Ok("controles") => Screen::Controls,
         Ok("mods") => Screen::Mods,
+        Ok("progreso") => Screen::Progress,
         // The page of the game last played (with the terminal over it).
         Ok("juego" | "preparar") => Screen::Game,
         _ => Screen::Home,

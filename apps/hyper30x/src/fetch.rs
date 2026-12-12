@@ -76,6 +76,19 @@ pub fn fetch(url: &str, sha256: &str, target: &Path, progress: &Progress) -> Res
     result
 }
 
+/// The page at `url`, as text, if it is no longer than `limit` bytes.
+pub fn text(url: &str, limit: usize) -> Result<String, Failed> {
+    let mut page = Vec::new();
+    get(url, |bytes| {
+        page.extend_from_slice(bytes);
+        if page.len() > limit {
+            return Err(Failed::Changed);
+        }
+        Ok(())
+    })?;
+    String::from_utf8(page).map_err(|_| Failed::Changed)
+}
+
 /// The size of the file at `target`, if it is the one asked for.
 fn already(sha256: &str, target: &Path) -> Option<usize> {
     let mut file = File::open(target).ok()?;
@@ -360,6 +373,18 @@ mod tests {
         files
             .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_page_is_read_as_text_up_to_a_size() {
+        let of = |answer: Vec<u8>, limit| text(&format!("{}/x", serve(vec![answer])), limit);
+        let hello = || page("200 OK", "¡hola!".as_bytes());
+        assert_eq!(of(hello(), 100).unwrap(), "¡hola!");
+        assert!(matches!(of(hello(), 3), Err(Failed::Changed)));
+        let not_text = page("200 OK", &[0xFF, 0xFE, 0x00]);
+        assert!(matches!(of(not_text, 100), Err(Failed::Changed)));
+        let gone = page("404 Not Found", b"");
+        assert!(matches!(of(gone, 100), Err(Failed::Page(404))));
     }
 
     #[test]
