@@ -635,8 +635,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Motor elegido: {name}.", "Engine chosen: {name}."),
     ("Con este motor", "With this engine"),
     (
-        "El perfil y la preparación son de Hyper clásico. Los otros preparan el juego solos la primera vez (puede tardar media hora) y guardan su caché y sus partidas en su carpeta: al cambiar de motor se empieza otra partida. Las teclas que cambies en Teclas llegan también a Hyper AMD, Hyper NVIDIA, larp, MiniXS y vodka; los demás tienen las suyas.",
-        "The profile and the preparation are Hyper clásico's. The others prepare the game by themselves the first time (it can take half an hour) and keep their cache and saves in their own folder: changing engine starts another game. The keys you change in Keys reach Hyper AMD, Hyper NVIDIA, larp, MiniXS and vodka too; the rest have their own.",
+        "El perfil y la preparación son de Hyper clásico. Los otros preparan el juego solos la primera vez (puede tardar media hora) y guardan su caché y sus partidas en su carpeta: cada uno sigue la suya (los Hyper nuevos, la primera vez, la de Hyper clásico). Las teclas que cambies en Teclas llegan también a Hyper AMD, Hyper NVIDIA, larp, MiniXS y vodka; los demás tienen las suyas.",
+        "The profile and the preparation are Hyper clásico's. The others prepare the game by themselves the first time (it can take half an hour) and keep their cache and saves in their own folder: each goes on with its own (the new Hypers, the first time, with Hyper clásico's). The keys you change in Keys reach Hyper AMD, Hyper NVIDIA, larp, MiniXS and vodka too; the rest have their own.",
     ),
     ("Carpeta del motor", "Engine folder"),
     (

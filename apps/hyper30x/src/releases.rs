@@ -11,9 +11,19 @@ pub struct Release {
 pub const RELEASES: &[Release] = &[
     Release {
         version: "1.4.0",
-        date: "2026-12-03",
-        title: "Darner",
+        date: "2026-12-12",
+        title: "Los Hyper nuevos, mods, progreso y tu cuenta",
         notes: &[
+            "Hyper AMD, nuevo: parte del larp 1.3.1 para AMD de LarpCity, con decenas de mejoras posteriores de sus autores y nuestras. Trae las teclas de PC de GTA V y carga los mods. Es el recomendado con una Radeon RX 6000 o más nueva.",
+            "Hyper NVIDIA, nuevo: parte del vodka 0.6.3 de skuza, con mejoras de larp que le faltaban. Necesita Direct3D 12 Agility, de Microsoft, que se descarga en Motor, en Componentes. Sin probar en una NVIDIA.",
+            "El Hyper de antes sigue dentro del programa como Hyper clásico, con sus perfiles, Preparar y el modo de poca memoria. Los Hyper nuevos empiezan con una copia de la partida que tenías ahí, que no se toca; desde entonces cada motor guarda la suya.",
+            "Los Hyper nuevos preparan el juego solos, en su pantalla de inicio: la primera vez puede tardar media hora; las siguientes, segundos. Una versión nueva de Hyper AMD ya no obliga a repetirlo si no cambia cómo se hacen los shaders.",
+            "En Motor, también como sus autores los publican: larp 1.3.1 para AMD y para NVIDIA, MiniXS 2.1.2 (el que probar con 8 GB de VRAM o 16 GB de RAM) y vodka 0.6.3.",
+            "Mods, nueva, en el escritorio y en Big Picture: Kerosene, VISE y Menyoo se descargan de la página de su autor, se comprueban y quedan instalados; se pueden usar varios a la vez y apagar o quitar cada uno.",
+            "4PlayersCoop se juega con su propio botón, en Mods: trae su motor, así que ya no se elige en Motor.",
+            "Un motor que falta o está dañado se dice antes de arrancar, no con un error de Windows.",
+            "Progreso, nueva, en el escritorio y en Big Picture: cómo van los motores de PC según portwatch-vi.xyz, al día cada 30 minutos. El número de Hyper30X es una estimación nuestra.",
+            "Cuenta: entrar con Discord o con Google. Hyper30X solo guarda tu nombre y tu número de usuario, en tu PC; ni el correo ni la contraseña pasan por aquí.",
             "Darner, de TrustNo1, en Motor: el sucesor de VIctory-NVIDIA, para AMD y para NVIDIA (en una RX 6950 XT con 32 GB dio unos 17 FPS jugando). Ocupa el sitio de VIctory-NVIDIA: si lo tenías elegido, ahora arranca Darner. Su F1 sigue siendo su menú.",
         ],
     },

@@ -29,7 +29,8 @@ Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
 # The engines of other authors: GPL-3.0 like Hyper30X; their source is where
 # FUENTE.txt says (Belobug's, whose repository is gone, in this repository's
-# motor/belobug branch; Darner's also in its motor/darner branch). Licences:
+# motor/belobug branch; Darner's also in its motor/darner branch; the two
+# Hyper's, changed here, in motor/hyper-amd and motor/hyper-nvidia). Licences:
 # the notices of what is compiled into each. Shaders: its replacement shaders,
 # which it reads from shader-replace\ beside it.
 $repo = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X'
@@ -38,18 +39,22 @@ $larpLicences = @{
     'D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
     'NIS-LICENSE.txt'     = 'crates\larp-gpu\src\nis\LICENSE.txt'
 }
+$vodkaLicences = @{
+    'D3D12MA-LICENSE.txt'      = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
+    'D3D12MA-NOTICES.txt'      = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
+    'VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
+    'opus-COPYING.txt'         = 'third-party\opus-1.5.2\COPYING'
+    'libdeflate-COPYING.txt'   = 'third-party\libdeflate-1.27\COPYING'
+}
 $bundled = @(
+    @{ Id = 'hyper-amd'; Exe = 'larp.exe'; Package = 'larp'; Source = "$repo/tree/motor/hyper-amd"; Shaders = $true; Licences = $larpLicences
+        Changed = 'larp 1.3.1 para AMD, de LarpCity (https://github.com/larpcity/larp), con los cambios que cuenta esa rama' },
+    @{ Id = 'hyper-nvidia'; Exe = 'vodka.exe'; Package = 'larp'; Source = "$repo/tree/motor/hyper-nvidia"; Shaders = $true; Licences = $vodkaLicences
+        Changed = 'vodka 0.6.3, de skuza (https://github.com/skuza-oss/vodka), con los cambios que cuenta esa rama' },
     @{ Id = 'larp-amd'; Exe = 'larp.exe'; Package = 'larp'; Source = 'https://github.com/larpcity/larp'; Shaders = $true; Licences = $larpLicences },
     @{ Id = 'larp-nvidia'; Exe = 'larp.exe'; Package = 'larp'; Source = 'https://github.com/larpcity/larp'; Shaders = $true; Licences = $larpLicences },
     @{ Id = 'minixs'; Exe = 'MiniXS.exe'; Package = 'larp'; Source = 'https://github.com/Androtim/MiniXS'; Licences = $larpLicences + @{ 'NOTICE.txt' = 'NOTICE' } },
-    @{ Id = 'vodka'; Exe = 'vodka.exe'; Package = 'larp'; Source = 'https://github.com/skuza-oss/vodka'; Shaders = $true; Licences = @{
-            'D3D12MA-LICENSE.txt'      = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
-            'D3D12MA-NOTICES.txt'      = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
-            'VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
-            'opus-COPYING.txt'         = 'third-party\opus-1.5.2\COPYING'
-            'libdeflate-COPYING.txt'   = 'third-party\libdeflate-1.27\COPYING'
-        }
-    },
+    @{ Id = 'vodka'; Exe = 'vodka.exe'; Package = 'larp'; Source = 'https://github.com/skuza-oss/vodka'; Shaders = $true; Licences = $vodkaLicences },
     @{ Id = 'belobug'; Exe = 'victory.exe'; Package = 'victory'; Source = "$repo/tree/motor/belobug"; Build = '--features diagnostics' },
     @{ Id = 'victory-amd'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/eikkapine/victory-amd' },
     @{ Id = 'darner'; Exe = 'darner.exe'; Package = 'darner'; Source = "https://codefloe.com/TrustNo1/Darner (también en $repo/tree/motor/darner)" }
@@ -89,8 +94,8 @@ foreach ($e in $bundled) {
     # script in Windows PowerShell.
     $tag = cmd /c "git -C `"$src`" describe --tags --exact-match 2>nul"
     Set-Content -Path "$dir\FUENTE.txt" -Encoding UTF8 -Value @"
-Motor $($e.Id) para Hyper30X: $($e.Exe) compilado sin cambios de su código
-fuente, con cargo build --release --locked -p $($e.Package)$(if ($e.Build) { " $($e.Build)" }).
+Motor $($e.Id) para Hyper30X: $(if ($e.Changed) { $e.Changed } else { "$($e.Exe) compilado sin cambios de su código fuente" }),
+con cargo build --release --locked -p $($e.Package)$(if ($e.Build) { " $($e.Build)" }).
 Código fuente: $($e.Source)
 Versión: $(if ($tag) { "$tag, " })commit $commit
 Licencia: GPL-3.0 (LICENSE, al lado)$(if ($e.Licences) { "; lo que lleva dentro de otros, en licencias\" }).
@@ -113,7 +118,8 @@ Hyper30X ${version}: títulos de Xbox Series en Windows, optimizado para AMD
    setup y en la ventana de permisos de Windows. Si eliges la BIOS, mira los
    pasos que te muestra antes de que el PC se reinicie (o hazles una foto).
 3. Abre "Hyper30X.exe", elige el exe de tu juego de Xbox (el que está junto
-   a MicrosoftGame.config) y pulsa Jugar. La primera vez, antes, Preparar.
+   a MicrosoftGame.config) y pulsa Jugar. La primera vez el motor prepara
+   los shaders en la pantalla de inicio: puede tardar media hora.
 
 Necesitas tu propia copia del juego: Hyper30X no trae ninguno.
 Hyper30X es software libre (GPL-3.0, ver LICENSE); créditos en README.md.

@@ -911,10 +911,15 @@ fn of_larp(engine: &Engine) -> bool {
 /// Direct3D 12 Agility, once the player has downloaded it, beside the
 /// program (`D3D12\D3D12Core.dll`), the only place Windows takes it from
 /// and only for larp's family, which asks for it. 4PlayersCoop's note of how
-/// its last start went goes, as its own script does.
+/// its last start went goes, as its own script does. The first time on a
+/// Hyper with a program of its own, the game goes on where the Hyper inside
+/// this program left it.
 pub fn ready(engine: &Engine, start: &Start, w: &Wanted) -> std::io::Result<()> {
     if engine.id == COOP {
         let _ = std::fs::remove_file(start.dir.join(r"runtime\shvi\probe_status.txt"));
+    }
+    if engine.id.starts_with("hyper-") {
+        carry_saves(w.data_dir, &start.data)?;
     }
     let (kit, beside) = (kits(w.data_dir).join(DIRECT3D), start.dir.join(DIRECT3D));
     if !of_larp(engine) || !kit.is_file() {
@@ -926,6 +931,47 @@ pub fn ready(engine: &Engine, start: &Start, w: &Wanted) -> std::io::Result<()> 
     }
     std::fs::create_dir_all(start.dir.join("D3D12"))?;
     std::fs::write(&beside, ours)
+}
+
+/// Copies each title's saves in `from` (`<title id>\saves`) to `to`, where
+/// there are none of it yet. The engines keep them alike; the ones in `from`
+/// stay as they are.
+fn carry_saves(from: &Path, to: &Path) -> std::io::Result<()> {
+    let Ok(titles) = std::fs::read_dir(from) else {
+        return Ok(());
+    };
+    for title in titles.flatten() {
+        let name = title.file_name().to_string_lossy().into_owned();
+        let saves = title.path().join("saves");
+        let own = to.join(&name);
+        let is_title = name.len() == 8 && name.chars().all(|c| c.is_ascii_hexdigit());
+        if !is_title || !saves.is_dir() || own.join("saves").exists() {
+            continue;
+        }
+        // Under another name until it is whole: one cut short is not taken
+        // for the player's.
+        let partial = own.join("saves.partial");
+        if partial.exists() {
+            std::fs::remove_dir_all(&partial)?;
+        }
+        copy_folder(&saves, &partial)?;
+        std::fs::rename(&partial, own.join("saves"))?;
+    }
+    Ok(())
+}
+
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (there, kind) = (to.join(entry.file_name()), entry.file_type()?);
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &there)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), there)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1012,10 +1058,7 @@ mod tests {
             }
         }
         // Another's stays chosen: the start says it is not here.
-        assert_eq!(
-            chosen_with(Some("belobug"), Some(AMD), alone).id,
-            "belobug"
-        );
+        assert_eq!(chosen_with(Some("belobug"), Some(AMD), alone).id, "belobug");
         // Every one has an engine in it.
         assert_eq!(ENGINES.iter().filter(|e| e.builtin).count(), 1);
         let classic = by_id("hyper-clasico").unwrap();
@@ -1458,6 +1501,35 @@ mod tests {
         std::fs::write(&status, "ready").unwrap();
         ready(by_id("coop").unwrap(), &start, &w).unwrap();
         assert!(!status.exists());
+    }
+
+    #[test]
+    fn a_new_hyper_starts_from_a_copy_of_the_saves_of_the_one_before() {
+        let data = tempfile::tempdir().unwrap();
+        let w = wanted(Path::new(EXE), data.path());
+        let old = data.path().join(r"7952987A\saves\0009\SARC0015");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("v2"), b"partida").unwrap();
+        std::fs::write(data.path().join(r"7952987A\crashes.log"), b"x").unwrap();
+        let of = |id: &str| data.path().join("motores").join(id);
+        let play = |id: &str| {
+            let start = start_of(id, &w, &data.path().join("programa"));
+            ready(by_id(id).unwrap(), &start, &w).unwrap();
+        };
+        // Only the saves, and the ones before stay where they were.
+        play("hyper-amd");
+        let new = of("hyper-amd").join(r"7952987A\saves\0009\SARC0015\v2");
+        assert_eq!(std::fs::read(&new).unwrap(), b"partida");
+        assert!(!of("hyper-amd").join(r"7952987A\crashes.log").exists());
+        assert!(old.join("v2").is_file());
+        // From then on they are its own: never written over.
+        std::fs::write(&new, b"mas alla").unwrap();
+        std::fs::write(old.join("v2"), b"otra").unwrap();
+        play("hyper-amd");
+        assert_eq!(std::fs::read(&new).unwrap(), b"mas alla");
+        // Other authors' engines begin anew.
+        play("larp-amd");
+        assert!(!of("larp-amd").join("7952987A").exists());
     }
 
     #[test]

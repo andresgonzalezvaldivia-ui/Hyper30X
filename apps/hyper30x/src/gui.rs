@@ -2798,7 +2798,8 @@ impl Launcher {
                 RichText::new(i18n::tr(
                     "El perfil y la preparación son de Hyper clásico. Los otros preparan el juego \
                      solos la primera vez (puede tardar media hora) y guardan su caché y sus \
-                     partidas en su carpeta: al cambiar de motor se empieza otra partida. Las \
+                     partidas en su carpeta: cada uno sigue la suya (los Hyper nuevos, la \
+                     primera vez, la de Hyper clásico). Las \
                      teclas que cambies en Teclas llegan también a Hyper AMD, Hyper NVIDIA, larp, \
                      MiniXS y vodka; los demás tienen las suyas.",
                 ))
