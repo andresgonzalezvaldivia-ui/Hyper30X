@@ -616,8 +616,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Motor elegido: {name}.", "Engine chosen: {name}."),
     ("Con este motor", "With this engine"),
     (
-        "Las teclas, el perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan sus propias teclas y ajustes, y guardan su caché y sus partidas en su carpeta.",
-        "Hyper30X's keys, profile and preparation are the Hyper engine's. The others use their own keys and settings, and keep their cache and saves in their own folder.",
+        "El perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan sus propios ajustes y guardan su caché y sus partidas en su carpeta. Las teclas que cambies en Teclas llegan también a larp, MiniXS y vodka; los demás tienen las suyas.",
+        "Hyper30X's profile and preparation are the Hyper engine's. The others use their own settings and keep their cache and saves in their own folder. The keys you change in Keys reach larp, MiniXS and vodka too; the rest have their own.",
     ),
     ("Carpeta del motor", "Engine folder"),
     (
@@ -627,6 +627,10 @@ const PAIRS: &[(&str, &str)] = &[
     (
         "Iniciando el juego con {name}.",
         "Starting the game with {name}.",
+    ),
+    (
+        "Iniciando el juego con {name}, con sus teclas: no pude pasarle las tuyas ({e}).",
+        "Starting the game with {name}, with its own keys: yours could not be passed on ({e}).",
     ),
     // Big Picture: milestones and notices.
     ("Hito conseguido", "Milestone reached"),

@@ -1134,11 +1134,8 @@ impl Launcher {
             }
         }
         command.envs(start.env.iter().map(|(name, value)| (name, value)));
-        let log = self
-            .data_dir
-            .join("motores")
-            .join(engine.id)
-            .join("ultima-partida.log");
+        let keys = crate::engine_keys::save(engine.id, &start.data, &self.bindings);
+        let log = start.data.join("ultima-partida.log");
         match spawn_apart(command, hidden.then_some(log.as_path())) {
             Ok(child) => {
                 self.session = self.current_title_id().map(PlaySession::new);
@@ -1151,10 +1148,19 @@ impl Launcher {
                 self.game_started = crate::consola::now_secs();
                 self.game_engine = engine;
                 self.crash = None;
-                self.tell(
-                    i18n::trf("Iniciando el juego con {name}.", &[("name", &engine.name)]),
-                    false,
-                );
+                match keys {
+                    Ok(()) => self.tell(
+                        i18n::trf("Iniciando el juego con {name}.", &[("name", &engine.name)]),
+                        false,
+                    ),
+                    Err(e) => self.tell(
+                        i18n::trf(
+                            "Iniciando el juego con {name}, con sus teclas: no pude pasarle las tuyas ({e}).",
+                            &[("name", &engine.name), ("e", &e)],
+                        ),
+                        true,
+                    ),
+                }
                 self.close_programs();
                 true
             }
@@ -2662,9 +2668,10 @@ impl Launcher {
             ui.add_space(9.0);
             ui.label(
                 RichText::new(i18n::tr(
-                    "Las teclas, el perfil y la preparación de Hyper30X son del motor Hyper. Los \
-                     otros usan sus propias teclas y ajustes, y guardan su caché y sus partidas en \
-                     su carpeta.",
+                    "El perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan \
+                     sus propios ajustes y guardan su caché y sus partidas en su carpeta. Las \
+                     teclas que cambies en Teclas llegan también a larp, MiniXS y vodka; los \
+                     demás tienen las suyas.",
                 ))
                 .font(theme::regular(13.5))
                 .color(MUTED),

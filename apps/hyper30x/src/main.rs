@@ -12,6 +12,7 @@ mod census;
 mod consola;
 mod crash;
 mod display;
+mod engine_keys;
 mod engines;
 mod gui;
 mod inspect;

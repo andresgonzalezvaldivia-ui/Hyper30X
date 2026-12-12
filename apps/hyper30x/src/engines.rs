@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 use hyper30x_gpu::adapter::{AMD, NVIDIA};
 
+use crate::engine_keys;
+
 /// The cards an engine is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cards {
@@ -265,6 +267,8 @@ pub struct Start {
     pub args: Vec<OsString>,
     pub env: Vec<(String, String)>,
     pub dir: PathBuf,
+    /// Its own folder of Hyper30X's: its saves, its log, its keys.
+    pub data: PathBuf,
 }
 
 /// The start of `engine` (one of another author) for what is `wanted`;
@@ -279,7 +283,7 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
     let cache = wanted.cache_dir.join("motores").join(engine.id);
     let data = wanted.data_dir.join("motores").join(engine.id);
     let game_dir = wanted.exe.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let (args, env) = match engine.id {
+    let (args, mut env) = match engine.id {
         "belobug" => belobug(wanted, &cache, &data, &game_dir),
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
         "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
@@ -287,11 +291,15 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
         "vodka" => vodka(wanted, &cache, &data),
         _ => darner(wanted, &data),
     };
+    if let Some((name, path)) = engine_keys::file(engine.id, &data) {
+        env.push((name.into(), path_string(&path)));
+    }
     Start {
         program,
         args,
         env,
         dir,
+        data,
     }
 }
 
@@ -1140,6 +1148,26 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn larps_family_is_told_where_the_players_keys_are() {
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        for (id, name, file) in [
+            ("larp-amd", "LARP_CONTROLS_INI", "controls.ini"),
+            ("larp-nvidia", "LARP_CONTROLS_INI", "controls.ini"),
+            ("minixs", "LARP_CONTROLS_INI", "controls.ini"),
+            ("vodka", "LARP_MNK_BINDINGS", "bindings.ini"),
+        ] {
+            let start = start_of(id, &w, Path::new("."));
+            assert_eq!(
+                value(&start, name),
+                Some(&*format!(r"{DATA}\motores\{id}\{file}")),
+                "{id}"
+            );
+        }
+        let darner = start_of("darner", &w, Path::new("."));
+        assert_eq!(value(&darner, "LARP_CONTROLS_INI"), None);
     }
 
     #[test]
