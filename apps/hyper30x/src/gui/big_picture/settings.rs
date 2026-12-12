@@ -45,6 +45,7 @@ pub(super) enum Item {
     OtherEngines,
     Name,
     Picture,
+    Account,
     Color,
     Backdrop,
     DataDir,
@@ -111,7 +112,12 @@ pub(super) const CATEGORIES: [(usize, &str, Icon, &[Item]); 9] = [
             Item::OtherEngines,
         ],
     ),
-    (4, "Perfil", Icon::User, &[Item::Name, Item::Picture]),
+    (
+        4,
+        "Perfil",
+        Icon::User,
+        &[Item::Name, Item::Picture, Item::Account],
+    ),
     (
         5,
         "Personalización",
@@ -469,6 +475,15 @@ impl Launcher {
                 .to_owned(),
                 MUTED,
             ),
+            Item::Account => (
+                "Cuenta",
+                "La que usaste para entrar",
+                self.gate.who().map_or_else(
+                    || tr("Esta copia no la pide").to_owned(),
+                    |account| format!("{} · {}", account.name, account.maker.name()),
+                ),
+                MUTED,
+            ),
             Item::Color => (
                 "Color",
                 "El del marco de lo elegido",
@@ -712,6 +727,22 @@ impl Launcher {
             }
             Item::Name => self.big.open(Screen::Player),
             Item::Picture => self.choose_avatar(),
+            Item::Account => {
+                if let Some(account) = self.gate.who() {
+                    self.big.dialog = Some((
+                        dialog::Confirm::new(
+                            tr("¿Salir de tu cuenta?"),
+                            trf(
+                                "Has entrado con {maker} como {name}. Para volver a usar Hyper30X \
+                                 tendrás que entrar otra vez.",
+                                &[("maker", &account.maker.name()), ("name", &account.name)],
+                            ),
+                            tr("Salir de la cuenta"),
+                        ),
+                        Ask::SignOut,
+                    ));
+                }
+            }
             Item::Color => {
                 let at = Accent::ALL
                     .iter()

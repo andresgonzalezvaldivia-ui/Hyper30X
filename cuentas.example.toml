@@ -1,0 +1,22 @@
+# Para que Hyper30X pida entrar con Discord o con Google, copia este archivo
+# como cuentas.toml (git no lo sube), pon aquí los identificadores de tus dos
+# aplicaciones y compila. Sin cuentas.toml, el lanzador no pide entrar.
+# Puedes poner solo uno de los dos: sale solo ese botón.
+#
+# Discord (https://discord.com/developers/applications):
+#   1. New Application, con el nombre Hyper30X.
+#   2. En OAuth2, activa Public Client.
+#   3. En OAuth2, Redirects, añade tal cual: http://127.0.0.1:47830/cuenta
+#   4. Copia el Client ID. No hace falta el Client Secret: no lo pongas aquí.
+discord = ""
+
+# Google (https://console.cloud.google.com/auth/clients):
+#   1. Crea un proyecto y rellena la pantalla de consentimiento (External).
+#   2. Create client, tipo Desktop app.
+#   3. Copia el Client ID (acaba en .apps.googleusercontent.com).
+#   4. Publica la aplicación (Audience, Publish app); si no, solo entran los
+#      usuarios de prueba que apuntes.
+google = ""
+# Google da también un Client secret a las aplicaciones de escritorio. Solo
+# hace falta si sin él contesta que falta.
+google_secreto = ""

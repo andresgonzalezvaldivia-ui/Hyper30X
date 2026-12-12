@@ -1059,10 +1059,7 @@ const PAIRS: &[(&str, &str)] = &[
         "Cuenta nuestra con la regla de PortWatch, que no sigue a Hyper30X.",
         "Our own figure by PortWatch's rule; it does not follow Hyper30X.",
     ),
-    (
-        "El que va más lejos: {name}",
-        "The furthest along: {name}",
-    ),
+    ("El que va más lejos: {name}", "The furthest along: {name}"),
     ("Progreso", "Progress"),
     (
         "Lo cerca que están los ports de que GTA VI se pueda jugar entero en PC. Se lee de PortWatch VI cada 30 minutos.",
@@ -1093,7 +1090,10 @@ const PAIRS: &[(&str, &str)] = &[
         "No pude leer PortWatch: {why}. Pruebo otra vez en unos minutos.",
         "Could not read PortWatch: {why}. Trying again in a few minutes.",
     ),
-    ("lo que llegó no es lo que esperaba", "what came is not what was expected"),
+    (
+        "lo que llegó no es lo que esperaba",
+        "what came is not what was expected",
+    ),
     ("Preparativos", "Groundwork"),
     ("Arranca", "Starts"),
     ("Primera imagen", "First picture"),
@@ -1111,7 +1111,10 @@ const PAIRS: &[(&str, &str)] = &[
     ("Actualizar", "Update"),
     ("Pestaña", "Tab"),
     ("¿Quitar {name}?", "Remove {name}?"),
-    ("Lo que hayas cambiado en sus ajustes se queda.", "What you changed in its settings stays."),
+    (
+        "Lo que hayas cambiado en sus ajustes se queda.",
+        "What you changed in its settings stays.",
+    ),
     (
         "Los hacen otros autores. Al pulsar Descargar se bajan de la página de su autor y se instalan solos en su sitio.",
         "Made by other authors. Press Download and they come from their author's page and install themselves where they go.",
@@ -1237,6 +1240,74 @@ const PAIRS: &[(&str, &str)] = &[
         "To play with PlayStation and Switch controllers in larp, MiniXS and vodka.",
     ),
     ("Jugador", "Player"),
+    ("Cuenta", "Account"),
+    ("Entra para usar Hyper30X", "Sign in to use Hyper30X"),
+    (
+        "Se abre la página de Discord o de Google en tu navegador. Hyper30X no ve tu contraseña ni \
+         tu correo: solo guarda tu nombre y el número de tu cuenta, en este PC.",
+        "Discord's or Google's page opens in your browser. Hyper30X does not see your password or \
+         your e-mail: it only keeps your name and your account's number, on this PC.",
+    ),
+    (
+        "Sigue en tu navegador. Cuando aceptes, vuelve aquí.",
+        "Go on in your browser. Once you accept, come back here.",
+    ),
+    ("Entrar con {maker}", "Sign in with {maker}"),
+    (
+        "No diste permiso en su página. Prueba otra vez.",
+        "You did not give permission on their page. Try again.",
+    ),
+    (
+        "Pasaron cinco minutos sin respuesta. Prueba otra vez.",
+        "Five minutes went by without an answer. Try again.",
+    ),
+    (
+        "Otro programa usa el puerto 47830, por donde vuelve la respuesta. ¿Hay otro Hyper30X \
+         abierto?",
+        "Another program uses port 47830, where the answer comes back. Is another Hyper30X open?",
+    ),
+    (
+        "No pude abrir tu navegador.",
+        "I could not open your browser.",
+    ),
+    (
+        "Su respuesta no es la que esperaba. Prueba otra vez.",
+        "Their answer is not the one I expected. Try again.",
+    ),
+    (
+        "No aceptó a esta copia de Hyper30X: quien la compiló tiene que revisar su aplicación \
+         (cuentas.toml).",
+        "This copy of Hyper30X was not accepted: whoever built it has to check their application \
+         (cuentas.toml).",
+    ),
+    ("No pude entrar: {why}.", "I could not sign you in: {why}."),
+    (
+        "Cierra el juego antes de salir de tu cuenta.",
+        "Close the game before you sign out.",
+    ),
+    (
+        "No pude salir de tu cuenta: {e}",
+        "I could not sign you out: {e}",
+    ),
+    ("Has entrado con {maker}.", "Signed in with {maker}."),
+    ("Salir de la cuenta", "Sign out"),
+    ("La que usaste para entrar", "The one you signed in with"),
+    ("Esta copia no la pide", "This copy asks for none"),
+    ("¿Salir de tu cuenta?", "Sign out?"),
+    (
+        "Has entrado con {maker} como {name}. Para volver a usar Hyper30X tendrás que entrar otra \
+         vez.",
+        "You are signed in with {maker} as {name}. To use Hyper30X again you will have to sign in \
+         again.",
+    ),
+    (
+        "No has entrado. Puedes cerrar esta página.",
+        "You have not signed in. You can close this page.",
+    ),
+    (
+        "Listo. Cierra esta página y vuelve a Hyper30X.",
+        "Done. Close this page and go back to Hyper30X.",
+    ),
 ];
 
 #[cfg(test)]

@@ -4,6 +4,8 @@
 //!   a dedicated GPU look them up there;
 //! - its icon: the logo (`src/logo.rs`) rasterised at the sizes Windows asks
 //!   for, written as a resource file the linker takes as it is (no `rc.exe`).
+//!
+//! And the applications players sign in through (`accounts`).
 
 #[path = "src/logo.rs"]
 #[allow(dead_code)]
@@ -17,6 +19,7 @@ const SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/logo.rs");
+    accounts();
     let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     if !(windows && msvc) {
@@ -32,6 +35,30 @@ fn main() {
     let res = out.join("hyper30x-icon.res");
     std::fs::write(&res, icon_resources()).expect("writing the icon resource");
     println!("cargo:rustc-link-arg-bins={}", res.display());
+}
+
+/// The applications players sign in through (`src/account.rs`), from
+/// `cuentas.toml` at the top of the source, which stays out of it. Each line
+/// is `name = "value"`; without the file nobody is asked to sign in.
+fn accounts() {
+    const FILE: &str = "../../cuentas.toml";
+    println!("cargo:rerun-if-changed={FILE}");
+    let text = std::fs::read_to_string(FILE).unwrap_or_default();
+    for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let variable = match name.trim() {
+            "discord" => "HYPER30X_DISCORD",
+            "google" => "HYPER30X_GOOGLE",
+            "google_secreto" => "HYPER30X_GOOGLE_SECRETO",
+            other => panic!("cuentas.toml: {other}?"),
+        };
+        let value = value.trim().trim_matches('"').trim();
+        if !value.is_empty() {
+            println!("cargo:rustc-env={variable}={value}");
+        }
+    }
 }
 
 /// One icon image as Windows stores it: a 32-bit DIB (BGRA, bottom-up, height

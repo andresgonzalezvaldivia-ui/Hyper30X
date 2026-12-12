@@ -18,6 +18,7 @@
 //! (`hyper30x.toml`), or to `%LOCALAPPDATA%\Hyper30X\hyper30x.toml`; the game
 //! reads them when it starts.
 
+mod account_page;
 mod big_picture;
 mod extras_page;
 mod gamepad;
@@ -276,6 +277,8 @@ struct Launcher {
     extras: extras_page::Extras,
     /// How far the ports have come.
     watch: crate::portwatch::Watch,
+    /// Who plays, where one is asked.
+    gate: account_page::Gate,
 }
 
 /// What else `action`'s key works at the same time, by the control of the
@@ -422,6 +425,7 @@ impl Launcher {
             data_dir: config.data_dir.clone(),
             extras: extras_page::Extras::new(&config.data_dir),
             watch: crate::portwatch::Watch::new(&config.data_dir),
+            gate: account_page::Gate::new(&config.data_dir),
             saved: Settings {
                 profile: None,
                 keys: Default::default(),
@@ -1024,6 +1028,9 @@ impl Launcher {
 
     /// Starts the game on `engine`, for this play: the one chosen stays.
     fn start_game_on(&mut self, engine: &'static crate::engines::Engine, hidden: bool) -> bool {
+        if self.gate.closed() {
+            return false;
+        }
         let Some(exe) = self.exe.clone() else {
             return false;
         };
@@ -1502,8 +1509,10 @@ impl eframe::App for Launcher {
         self.poll_closing();
         self.poll_extras();
         self.watch.poll(std::time::SystemTime::now());
+        self.poll_gate(ctx);
         match self.mode {
             Mode::BigPicture => self.big_picture(ctx),
+            Mode::Desktop if self.gate.closed() => self.gate_desktop(ctx),
             Mode::Desktop => self.desktop(ctx),
         }
         self.over_game(ctx);
@@ -2565,6 +2574,7 @@ impl Launcher {
                 self.save();
             }
         });
+        self.account_section(ui);
         let mut open_big = false;
         theme::section(ui, "Lanzador", |ui| {
             let mut start_big = self.start_big;

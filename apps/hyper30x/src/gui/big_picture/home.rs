@@ -333,7 +333,10 @@ impl Launcher {
         );
         let radius = 0.027 * h;
         for (i, &(icon, _)) in BUTTONS.iter().enumerate() {
-            let center = Pos2::new(rect.center().x + (i as f32 - (BUTTONS.len() - 1) as f32 / 2.0) * 0.0456 * w, cy);
+            let center = Pos2::new(
+                rect.center().x + (i as f32 - (BUTTONS.len() - 1) as f32 / 2.0) * 0.0456 * w,
+                cy,
+            );
             let spot = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
             if self.home_spot(ui, spot, (Zone::Top, i + 1), quiet) {
                 chosen = Some(self.big.home);

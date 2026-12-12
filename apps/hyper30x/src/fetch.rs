@@ -78,8 +78,28 @@ pub fn fetch(url: &str, sha256: &str, target: &Path, progress: &Progress) -> Res
 
 /// The page at `url`, as text, if it is no longer than `limit` bytes.
 pub fn text(url: &str, limit: usize) -> Result<String, Failed> {
+    whole(url, &Asked::default(), limit)
+}
+
+/// The same, shown only to the bearer of `token`.
+pub fn text_for(url: &str, token: &str, limit: usize) -> Result<String, Failed> {
+    let head = format!("Authorization: Bearer {token}\r\n");
+    whole(url, &Asked { head, form: None }, limit)
+}
+
+/// What the page at `url` answers to a form.
+pub fn post(url: &str, form: &str, limit: usize) -> Result<String, Failed> {
+    let asked = Asked {
+        head: "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n"
+            .to_owned(),
+        form: Some(form),
+    };
+    whole(url, &asked, limit)
+}
+
+fn whole(url: &str, asked: &Asked, limit: usize) -> Result<String, Failed> {
     let mut page = Vec::new();
-    get(url, |bytes| {
+    ask(url, asked, |bytes| {
         page.extend_from_slice(bytes);
         if page.len() > limit {
             return Err(Failed::Changed);
@@ -110,7 +130,7 @@ fn already(sha256: &str, target: &Path) -> Option<usize> {
 fn take(url: &str, sha256: &str, partial: &Path, progress: &Progress) -> Result<(), Failed> {
     let mut file = File::create(partial)?;
     let mut hash = Sha256::new();
-    get(url, |bytes| {
+    ask(url, &Asked::default(), |bytes| {
         if progress.is_stopped() {
             return Err(Failed::Stopped);
         }
@@ -126,9 +146,23 @@ fn take(url: &str, sha256: &str, partial: &Path, progress: &Progress) -> Result<
     }
 }
 
+/// What a page is asked with.
+#[derive(Default)]
+struct Asked<'a> {
+    /// Lines for its head, each with its end. A page asked with any is not
+    /// followed elsewhere: they are for that server alone.
+    head: String,
+    /// The form it is sent, if it is one.
+    form: Option<&'a str>,
+}
+
 /// Gives `each` the bytes of the page at `url`, as they come.
 #[cfg(windows)]
-fn get(url: &str, mut each: impl FnMut(&[u8]) -> Result<(), Failed>) -> Result<(), Failed> {
+fn ask(
+    url: &str,
+    asked: &Asked,
+    mut each: impl FnMut(&[u8]) -> Result<(), Failed>,
+) -> Result<(), Failed> {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::GetLastError;
@@ -184,14 +218,44 @@ fn get(url: &str, mut each: impl FnMut(&[u8]) -> Result<(), Failed>) -> Result<(
         let server = Handle::new(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
         let page = Handle::new(WinHttpOpenRequest(
             server.0,
-            w!("GET"),
+            if asked.form.is_some() {
+                w!("POST")
+            } else {
+                w!("GET")
+            },
             path.as_ptr(),
             null(),
             null(),
             null(),
             flags,
         ))?;
-        well(WinHttpSendRequest(page.0, null(), 0, null(), 0, 0, 0))?;
+        let head = wide(&asked.head);
+        if !asked.head.is_empty() {
+            let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            well(WinHttpSetOption(
+                page.0,
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                (&raw const never).cast(),
+                4,
+            ))?;
+            well(WinHttpAddRequestHeaders(
+                page.0,
+                head.as_ptr(),
+                u32::MAX,
+                WINHTTP_ADDREQ_FLAG_ADD,
+            ))?;
+        }
+        let form = asked.form.unwrap_or_default();
+        let size = form.len() as u32;
+        well(WinHttpSendRequest(
+            page.0,
+            null(),
+            0,
+            form.as_ptr().cast(),
+            size,
+            size,
+            0,
+        ))?;
         well(WinHttpReceiveResponse(page.0, null_mut()))?;
         let number = |what: u32| {
             let (mut value, mut size) = (0u32, 4u32);
@@ -234,7 +298,7 @@ fn get(url: &str, mut each: impl FnMut(&[u8]) -> Result<(), Failed>) -> Result<(
 }
 
 #[cfg(not(windows))]
-fn get(_: &str, _: impl FnMut(&[u8]) -> Result<(), Failed>) -> Result<(), Failed> {
+fn ask(_: &str, _: &Asked, _: impl FnMut(&[u8]) -> Result<(), Failed>) -> Result<(), Failed> {
     Err(Failed::Net(0))
 }
 
@@ -284,6 +348,12 @@ impl Sha256 {
 
     /// The fingerprint, in the small letters it is published in.
     pub fn hex(self) -> String {
+        let bytes = self.bytes();
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// The fingerprint.
+    pub fn bytes(self) -> [u8; 32] {
         let mut out = [0u8; 32];
         // SAFETY: a live hash, finished once, and a buffer of its size.
         let status = unsafe {
@@ -295,7 +365,7 @@ impl Sha256 {
             )
         };
         assert_eq!(status, 0, "SHA-256 of Windows");
-        out.iter().map(|byte| format!("{byte:02x}")).collect()
+        out
     }
 }
 
@@ -321,6 +391,10 @@ impl Sha256 {
 
     pub fn hex(self) -> String {
         String::new()
+    }
+
+    pub fn bytes(self) -> [u8; 32] {
+        [0; 32]
     }
 }
 

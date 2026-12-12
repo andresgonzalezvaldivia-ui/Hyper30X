@@ -178,6 +178,8 @@ enum Ask {
     ClearCache,
     /// Take this mod (or component) out.
     RemoveExtra(&'static str),
+    /// Out of the account they signed in with.
+    SignOut,
 }
 
 /// The game started from here, until it ends.
@@ -556,6 +558,10 @@ impl Launcher {
                 }
                 self.big.ring_aimed = false;
                 background(ui.painter(), rect);
+                if self.gate.closed() {
+                    self.gate_big(ui, rect, &presses, accent_of(&self.consola));
+                    return;
+                }
                 // Without a game, the centre button (or F1) opens the guide
                 // over the page; with one, the overlay's thread hears it.
                 let mut just_opened = false;
@@ -782,6 +788,7 @@ impl Launcher {
             }
             Ask::DeleteCapture(path) => self.delete_capture(path),
             Ask::ClearCache => self.clear_cache(),
+            Ask::SignOut => self.sign_out(),
             Ask::RemoveExtra(id) => {
                 if let Some(extra) = crate::extras::by_id(id) {
                     self.asked(extra, super::extras_page::Ask::Remove);

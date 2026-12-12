@@ -7,6 +7,7 @@
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
 
+mod account;
 mod amd;
 mod census;
 mod consola;
@@ -369,6 +370,7 @@ fn start(applied: &profile::Applied, chosen: &display::Chosen) -> Result<()> {
             console,
             title_args,
         } => {
+            account::let_in()?;
             hyper30x_hle::runtime::set_title_args(title_args);
             run::run(&exe, unimplemented, strict, execute, console)
         }
