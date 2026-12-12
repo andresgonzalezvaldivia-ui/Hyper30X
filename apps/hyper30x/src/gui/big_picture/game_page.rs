@@ -260,9 +260,7 @@ impl Launcher {
                 .collect();
             self.big.game_page.shots = Some(shots);
         }
-        let prepared = self
-            .consola
-            .is_prepared(title_id, &crate::system::build_id());
+        let prepared = self.ready_to_play(title_id);
         let missing = !game.exe.is_file();
         let this_running = self.game.is_some()
             && self

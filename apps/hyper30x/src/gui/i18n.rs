@@ -568,8 +568,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("JUGAR", "PLAY"),
     // The Motor page.
     (
-        "El motor es el emulador que corre el juego. Hyper es el de Hyper30X; los demás son de otros autores, como ellos los publican.",
-        "The engine is the emulator the game runs on. Hyper is Hyper30X's own; the others are by other authors, as they publish them.",
+        "El motor es el emulador que corre el juego. Los Hyper son los de Hyper30X; los demás son de otros autores, como ellos los publican.",
+        "The engine is the emulator the game runs on. The Hyper ones are Hyper30X's own; the others are by other authors, as they publish them.",
     ),
     ("Motores", "Engines"),
     (
@@ -577,12 +577,16 @@ const PAIRS: &[(&str, &str)] = &[
         "Hyper30X's base as it is, with its scripts/play.ps1 settings and, under 64 GB of RAM, its low-memory mode (without it, on a 32 GB PC the GPU fails when play starts). Its repository is no longer on GitHub; this is its last version.",
     ),
     (
-        "El de Hyper30X: Belobug con las mejoras medidas en un Ryzen 9 5950X con una RX 6950 XT, el modo de poca memoria y las teclas de GTA V.",
-        "Hyper30X's own: Belobug with the speed-ups measured on a Ryzen 9 5950X with an RX 6950 XT, the low-memory mode and GTA V's keys.",
+        "El de Hyper30X para Radeon RX 6000 o más nueva: el larp AMD de LarpCity con decenas de mejoras posteriores a su versión 1.3.1. Trae las teclas de PC de GTA V, carga los mods y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        "Hyper30X's own for Radeon RX 6000 or newer: LarpCity's larp AMD with dozens of improvements made after its version 1.3.1. It has GTA V's PC keys, loads the mods and always uses ray tracing; F10 opens its menu in the game.",
     ),
     (
-        "El de Hyper30X para NVIDIA: sin los parches que leen la memoria del juego a través del bus (en NVIDIA bajan a 3 FPS, según VIctory-NVIDIA). Sin probar en una NVIDIA.",
-        "Hyper30X's own for NVIDIA: without the patches that read the game's memory across the bus (on NVIDIA they fall to 3 FPS, per VIctory-NVIDIA). Not tried on an NVIDIA card.",
+        "El de Hyper30X para GeForce RTX: el vodka de skuza con mejoras de larp que le faltaban. Carga los mods; F10 abre su menú en el juego. Necesita Direct3D 12 Agility, de Microsoft. Sin probar en una NVIDIA.",
+        "Hyper30X's own for GeForce RTX: skuza's vodka with improvements of larp's it lacked. It loads the mods; F10 opens its menu in the game. It needs Microsoft's Direct3D 12 Agility. Not tried on an NVIDIA card.",
+    ),
+    (
+        "El Hyper de antes, dentro de este programa: con sus perfiles, la preparación y el modo de poca memoria. Va más lento que los nuevos; es el que probar si el tuyo no arranca. Sin mods.",
+        "The Hyper of before, inside this program: with its profiles, the preparation and the low-memory mode. Slower than the new ones; the one to try if yours does not start. No mods.",
     ),
     (
         "Para Radeon RX 6000 o más nueva, con ajustes según la VRAM, la RAM y los hilos del PC (los de su lanzador). Va desde 8 GB de VRAM y 16 GB de RAM.",
@@ -608,6 +612,19 @@ const PAIRS: &[(&str, &str)] = &[
         "Nace de larp y va a por los FPS: solo GeForce RTX (en AMD se cierra). Según su autor, un 20 % más que larp en una RTX 3070. Necesita Direct3D 12 Agility, de Microsoft.",
         "Comes from larp and goes for FPS: GeForce RTX only (it closes on AMD). By its author, 20 % more than larp on an RTX 3070. It needs Microsoft's Direct3D 12 Agility.",
     ),
+    (
+        "{name} lo prepara solo al abrir el juego.",
+        "{name} prepares it by itself as the game opens.",
+    ),
+    ("Solo en Hyper clásico", "Hyper clásico only"),
+    (
+        "Solo en Hyper clásico: este motor tiene los suyos.",
+        "Hyper clásico only: this engine has its own.",
+    ),
+    (
+        "La resolución de tu pantalla, Series X y sin trazado de rayos.",
+        "Your screen's resolution, Series X and no ray tracing.",
+    ),
     ("Recomendado para tu tarjeta", "Recommended for your card"),
     ("En uso", "In use"),
     ("Usar", "Use"),
@@ -618,8 +635,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("Motor elegido: {name}.", "Engine chosen: {name}."),
     ("Con este motor", "With this engine"),
     (
-        "El perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan sus propios ajustes y guardan su caché y sus partidas en su carpeta. Las teclas que cambies en Teclas llegan también a larp, MiniXS y vodka; los demás tienen las suyas.",
-        "Hyper30X's profile and preparation are the Hyper engine's. The others use their own settings and keep their cache and saves in their own folder. The keys you change in Keys reach larp, MiniXS and vodka too; the rest have their own.",
+        "El perfil y la preparación son de Hyper clásico. Los otros preparan el juego solos la primera vez (puede tardar media hora) y guardan su caché y sus partidas en su carpeta: al cambiar de motor se empieza otra partida. Las teclas que cambies en Teclas llegan también a Hyper AMD, Hyper NVIDIA, larp, MiniXS y vodka; los demás tienen las suyas.",
+        "The profile and the preparation are Hyper clásico's. The others prepare the game by themselves the first time (it can take half an hour) and keep their cache and saves in their own folder: changing engine starts another game. The keys you change in Keys reach Hyper AMD, Hyper NVIDIA, larp, MiniXS and vodka too; the rest have their own.",
     ),
     ("Carpeta del motor", "Engine folder"),
     (

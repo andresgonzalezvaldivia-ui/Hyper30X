@@ -901,13 +901,33 @@ impl Launcher {
         }
     }
 
+    /// The profile and the motion blur only count for the engine inside
+    /// this program, the one that reads them.
     fn is_recommended(&self) -> bool {
         let r = self.recommended();
-        self.profile == r.profile
-            && self.resolution == r.resolution
+        self.resolution == r.resolution
             && self.series_s == r.series_s
             && self.ray_tracing == r.ray_tracing
-            && self.motion_blur == r.motion_blur
+            && (!self.engine.builtin
+                || self.profile == r.profile && self.motion_blur == r.motion_blur)
+    }
+
+    /// Whether `title_id` needs no Preparar: this build did it, or its
+    /// engine does it by itself.
+    fn ready_to_play(&self, title_id: u32) -> bool {
+        !crate::engines::prepares(self.engine)
+            || self
+                .consola
+                .is_prepared(title_id, &crate::system::build_id())
+    }
+
+    /// `value`, of a setting only the engine inside this program reads.
+    fn of_classic(&self, value: String) -> String {
+        if self.engine.builtin {
+            value
+        } else {
+            i18n::tr("Solo en Hyper clásico").to_owned()
+        }
     }
 
     /// Takes the recommended settings and saves them.
@@ -1655,11 +1675,14 @@ impl Launcher {
         self.game_card(ui);
         theme::section(ui, "Rendimiento", |ui| {
             let recommended = self.is_recommended();
+            let classic = self.engine.builtin;
             theme::row(
                 ui,
                 true,
                 "Ajustes recomendados para este PC",
-                Some(if recommended {
+                Some(if !classic {
+                    "La resolución de tu pantalla, Series X y sin trazado de rayos."
+                } else if recommended {
                     "En uso: perfil ultra, la resolución de tu pantalla, Series X, sin trazado \
                      de rayos ni desenfoque de movimiento."
                 } else {
@@ -1681,23 +1704,25 @@ impl Launcher {
                     }
                 },
             );
-            theme::row(
-                ui,
-                false,
-                "Perfil",
-                Some(profile_detail(self.profile)),
-                |ui| {
-                    theme::segmented(
-                        ui,
-                        &mut self.profile,
-                        &[
-                            (Profile::Fast, "Rápido"),
-                            (Profile::Ultra, "Ultra"),
-                            (Profile::Safe, "Seguro"),
-                        ],
-                    );
-                },
-            );
+            if classic {
+                theme::row(
+                    ui,
+                    false,
+                    "Perfil",
+                    Some(profile_detail(self.profile)),
+                    |ui| {
+                        theme::segmented(
+                            ui,
+                            &mut self.profile,
+                            &[
+                                (Profile::Fast, "Rápido"),
+                                (Profile::Ultra, "Ultra"),
+                                (Profile::Safe, "Seguro"),
+                            ],
+                        );
+                    },
+                );
+            }
             theme::row(
                 ui,
                 false,
@@ -1734,7 +1759,9 @@ impl Launcher {
             });
         });
         theme::section(ui, "Pantalla", |ui| self.display_rows(ui));
-        theme::section(ui, "Preparación", |ui| self.prepare_row(ui));
+        if crate::engines::prepares(self.engine) {
+            theme::section(ui, "Preparación", |ui| self.prepare_row(ui));
+        }
         theme::section(ui, "Estado del PC", |ui| self.system_rows(ui));
     }
 
@@ -1863,6 +1890,9 @@ impl Launcher {
                     }
                 });
         });
+        if !self.engine.builtin {
+            return;
+        }
         theme::row(
             ui,
             false,
@@ -2085,17 +2115,19 @@ impl Launcher {
                 },
             );
         }
-        theme::check(
-            ui,
-            false,
-            self.prepared,
-            if self.prepared {
-                "Juego preparado con esta versión"
-            } else {
-                "Juego sin preparar con esta versión"
-            },
-            "",
-        );
+        if crate::engines::prepares(self.engine) {
+            theme::check(
+                ui,
+                false,
+                self.prepared,
+                if self.prepared {
+                    "Juego preparado con esta versión"
+                } else {
+                    "Juego sin preparar con esta versión"
+                },
+                "",
+            );
+        }
         ui.add_space(2.0);
         if ui.add(theme::secondary("Volver a mirar")).clicked() {
             self.memory = crate::system::memory();
@@ -2689,8 +2721,8 @@ impl Launcher {
         theme::header(
             ui,
             "Motor",
-            "El motor es el emulador que corre el juego. Hyper es el de Hyper30X; los demás son de \
-             otros autores, como ellos los publican.",
+            "El motor es el emulador que corre el juego. Los Hyper son los de Hyper30X; los demás \
+             son de otros autores, como ellos los publican.",
         );
         let vendor = self.gpu.as_ref().map(|g| g.vendor);
         let mut picked = None;
@@ -2764,10 +2796,11 @@ impl Launcher {
             ui.add_space(9.0);
             ui.label(
                 RichText::new(i18n::tr(
-                    "El perfil y la preparación de Hyper30X son del motor Hyper. Los otros usan \
-                     sus propios ajustes y guardan su caché y sus partidas en su carpeta. Las \
-                     teclas que cambies en Teclas llegan también a larp, MiniXS y vodka; los \
-                     demás tienen las suyas.",
+                    "El perfil y la preparación son de Hyper clásico. Los otros preparan el juego \
+                     solos la primera vez (puede tardar media hora) y guardan su caché y sus \
+                     partidas en su carpeta: al cambiar de motor se empieza otra partida. Las \
+                     teclas que cambies en Teclas llegan también a Hyper AMD, Hyper NVIDIA, larp, \
+                     MiniXS y vodka; los demás tienen las suyas.",
                 ))
                 .font(theme::regular(13.5))
                 .color(MUTED),

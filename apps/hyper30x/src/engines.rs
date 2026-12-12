@@ -1,7 +1,8 @@
-//! The engines the game can run on (the launcher's Motor page): Hyper, this
-//! program's own, tuned for AMD or for NVIDIA cards, and builds of other
-//! authors' engines, bundled beside it (`motores\<id>\<its program>`) and
-//! started the way their authors start them: LarpCity's larp (its package's
+//! The engines the game can run on (the launcher's Motor page): Hyper AMD,
+//! born of larp, and Hyper NVIDIA, of vodka; the Hyper of before 1.4.0,
+//! inside this program; and builds of other authors' engines. All but that
+//! one are bundled beside it (`motores\<id>\<its program>`) and started the
+//! way their authors start them: LarpCity's larp (its package's
 //! `launch.ps1`), its forks MiniXS (its own `play`) and vodka (its README's
 //! command), TrustNo1's Darner (its own `play`), eikkapine's victory-amd (its
 //! launcher's settings for the PC, `release/VIctory.ps1`) and Belobug's (its
@@ -56,23 +57,36 @@ pub const ENGINES: &[Engine] = &[
     Engine {
         id: "hyper-amd",
         name: "Hyper AMD",
-        author: "Hyper30X",
+        author: "Hyper30X, sobre larp de LarpCity",
         version: env!("CARGO_PKG_VERSION"),
         cards: Cards::Amd,
-        about: "El de Hyper30X: Belobug con las mejoras medidas en un Ryzen 9 5950X con una RX 6950 XT, el modo de poca memoria y las teclas de GTA V.",
-        source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
-        builtin: true,
-        program: "",
-        own_keys: &[],
-        mods: false,
+        about: "El de Hyper30X para Radeon RX 6000 o más nueva: el larp AMD de LarpCity con decenas de mejoras posteriores a su versión 1.3.1. Trae las teclas de PC de GTA V, carga los mods y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/hyper-amd",
+        builtin: false,
+        program: "larp.exe",
+        own_keys: LARP_KEYS,
+        mods: true,
     },
     Engine {
         id: "hyper-nvidia",
         name: "Hyper NVIDIA",
-        author: "Hyper30X",
+        author: "Hyper30X, sobre vodka de skuza",
         version: env!("CARGO_PKG_VERSION"),
         cards: Cards::Nvidia,
-        about: "El de Hyper30X para NVIDIA: sin los parches que leen la memoria del juego a través del bus (en NVIDIA bajan a 3 FPS, según VIctory-NVIDIA). Sin probar en una NVIDIA.",
+        about: "El de Hyper30X para GeForce RTX: el vodka de skuza con mejoras de larp que le faltaban. Carga los mods; F10 abre su menú en el juego. Necesita Direct3D 12 Agility, de Microsoft. Sin probar en una NVIDIA.",
+        source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/hyper-nvidia",
+        builtin: false,
+        program: "vodka.exe",
+        own_keys: LARP_KEYS,
+        mods: true,
+    },
+    Engine {
+        id: CLASSIC,
+        name: "Hyper clásico",
+        author: "Hyper30X, sobre Belobug",
+        version: env!("CARGO_PKG_VERSION"),
+        cards: Cards::Any,
+        about: "El Hyper de antes, dentro de este programa: con sus perfiles, la preparación y el modo de poca memoria. Va más lento que los nuevos; es el que probar si el tuyo no arranca. Sin mods.",
         source: "https://github.com/andresgonzalezvaldivia-ui/Hyper30X",
         builtin: true,
         program: "",
@@ -188,6 +202,9 @@ pub const ENGINES: &[Engine] = &[
     },
 ];
 
+/// The engine inside this program, the only one that is always here.
+const CLASSIC: &str = "hyper-clasico";
+
 /// The engine of 4PlayersCoop, which only its mod's button starts.
 pub const COOP: &str = "coop";
 
@@ -219,18 +236,37 @@ pub fn cards_of(vendor: Option<u32>) -> Cards {
 
 /// Hyper for the PC's card: the default engine.
 pub fn default_for(vendor: Option<u32>) -> &'static Engine {
-    if cards_of(vendor) == Cards::Nvidia {
-        &ENGINES[1]
-    } else {
-        &ENGINES[0]
-    }
+    default_with(vendor, installed)
+}
+
+/// [`default_for`], given which engines are `here`: without its own program
+/// (this one copied alone, with no `motores`), the one inside.
+fn default_with(vendor: Option<u32>, here: impl Fn(&Engine) -> bool) -> &'static Engine {
+    let id = match cards_of(vendor) {
+        Cards::Nvidia => "hyper-nvidia",
+        _ => "hyper-amd",
+    };
+    by_id(id)
+        .filter(|engine| here(engine))
+        .or_else(|| by_id(CLASSIC))
+        .unwrap_or(&ENGINES[0])
 }
 
 /// The engine `id` names, else Hyper for the PC's card.
 pub fn chosen(id: Option<&str>, vendor: Option<u32>) -> &'static Engine {
+    chosen_with(id, vendor, installed)
+}
+
+/// [`chosen`], given which engines are `here`: a Hyper that is not is the
+/// default one.
+fn chosen_with(
+    id: Option<&str>,
+    vendor: Option<u32>,
+    here: impl Fn(&Engine) -> bool,
+) -> &'static Engine {
     id.and_then(by_id)
-        .filter(|engine| engine.id != COOP)
-        .unwrap_or_else(|| default_for(vendor))
+        .filter(|e| e.id != COOP && (here(e) || !e.id.starts_with("hyper-")))
+        .unwrap_or_else(|| default_with(vendor, here))
 }
 
 /// Whether `engine` is made for the PC's card (an unknown one counts as AMD,
@@ -239,6 +275,12 @@ pub fn suits(engine: &Engine, vendor: Option<u32>) -> bool {
     engine.cards == Cards::Any
         || engine.cards == cards_of(vendor)
         || (vendor.is_some_and(|v| v != AMD && v != NVIDIA))
+}
+
+/// Whether the game needs Preparar before it plays on `engine`: only the one
+/// inside this program; the others make their shaders as the game opens.
+pub fn prepares(engine: &Engine) -> bool {
+    engine.builtin
 }
 
 /// The prefixes of the switches Hyper30X and the engines read.
@@ -329,9 +371,9 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
     let (args, mut env) = match engine.id {
         "belobug" => belobug(wanted, &cache, &data, &game_dir),
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
-        "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
+        "hyper-amd" | "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
         "minixs" => minixs(wanted, &cache, &data),
-        "vodka" => vodka(wanted, &cache, &data, &dir),
+        "hyper-nvidia" | "vodka" => vodka(wanted, &cache, &data, &dir),
         "coop" => coop(wanted, &cache, &data, &dir),
         _ => darner(wanted, &data),
     };
@@ -730,10 +772,10 @@ pub fn kits(data_dir: &Path) -> PathBuf {
 }
 
 /// The kit `engine` cannot start without, if it is not in `data_dir`:
-/// vodka makes its device with Microsoft's Direct3D 12 Agility alone.
+/// vodka, and Hyper NVIDIA with it, makes its device with Microsoft's Direct3D 12 Agility alone.
 pub fn lacks(engine: &Engine, data_dir: &Path) -> Option<&'static crate::extras::Extra> {
     let here = kits(data_dir).join(DIRECT3D).is_file();
-    (engine.id == "vodka" && !here).then(|| crate::extras::by_id("d3d12"))?
+    (engine.program == "vodka.exe" && !here).then(|| crate::extras::by_id("d3d12"))?
 }
 
 /// Microsoft's Direct3D 12 Agility: its place in the kits, and beside a
@@ -924,11 +966,18 @@ mod tests {
         for (i, e) in ENGINES.iter().enumerate() {
             assert!(ENGINES[i + 1..].iter().all(|o| o.id != e.id), "{}", e.id);
         }
-        assert_eq!(default_for(Some(AMD)).id, "hyper-amd");
-        assert_eq!(default_for(Some(NVIDIA)).id, "hyper-nvidia");
-        assert_eq!(default_for(None).id, "hyper-amd");
-        assert_eq!(chosen(Some("belobug"), Some(NVIDIA)).id, "belobug");
-        assert_eq!(chosen(Some("otro"), Some(NVIDIA)).id, "hyper-nvidia");
+        let all = |_: &Engine| true;
+        assert_eq!(default_with(Some(AMD), all).id, "hyper-amd");
+        assert_eq!(default_with(Some(NVIDIA), all).id, "hyper-nvidia");
+        assert_eq!(default_with(None, all).id, "hyper-amd");
+        assert_eq!(
+            chosen_with(Some("belobug"), Some(NVIDIA), all).id,
+            "belobug"
+        );
+        assert_eq!(
+            chosen_with(Some("otro"), Some(NVIDIA), all).id,
+            "hyper-nvidia"
+        );
         assert!(suits(by_id("victory-amd").unwrap(), Some(AMD)));
         assert!(!suits(by_id("belobug").unwrap(), Some(NVIDIA)));
     }
@@ -938,9 +987,74 @@ mod tests {
         assert!(choices().all(|e| e.id != "coop"));
         assert_eq!(choices().count(), ENGINES.len() - 1);
         // A config of the version that let it be chosen.
-        assert_eq!(chosen(Some("coop"), Some(AMD)).id, "hyper-amd");
-        assert_eq!(chosen(Some("coop"), Some(NVIDIA)).id, "hyper-nvidia");
+        let all = |_: &Engine| true;
+        assert_eq!(chosen_with(Some("coop"), Some(AMD), all).id, "hyper-amd");
+        assert_eq!(
+            chosen_with(Some("coop"), Some(NVIDIA), all).id,
+            "hyper-nvidia"
+        );
         assert!(by_id("coop").is_some());
+    }
+
+    #[test]
+    fn without_its_engines_hyper_is_the_one_inside_this_program() {
+        // `Hyper30X.exe` copied alone, with no `motores` beside it.
+        let alone = |e: &Engine| e.builtin;
+        for vendor in [Some(AMD), Some(NVIDIA), None] {
+            assert_eq!(default_with(vendor, alone).id, "hyper-clasico");
+            // What a config of before 1.4.0 says.
+            for id in ["hyper-amd", "hyper-nvidia"] {
+                assert_eq!(
+                    chosen_with(Some(id), vendor, alone).id,
+                    "hyper-clasico",
+                    "{id}"
+                );
+            }
+        }
+        // Another's stays chosen: the start says it is not here.
+        assert_eq!(
+            chosen_with(Some("belobug"), Some(AMD), alone).id,
+            "belobug"
+        );
+        // Every one has an engine in it.
+        assert_eq!(ENGINES.iter().filter(|e| e.builtin).count(), 1);
+        let classic = by_id("hyper-clasico").unwrap();
+        assert!(suits(classic, Some(AMD)) && suits(classic, Some(NVIDIA)));
+    }
+
+    #[test]
+    fn only_the_engine_inside_is_prepared() {
+        let prepared: Vec<_> = ENGINES.iter().filter(|e| prepares(e)).collect();
+        assert_eq!(prepared.len(), 1);
+        assert_eq!(prepared[0].id, "hyper-clasico");
+    }
+
+    #[test]
+    fn hyper_amd_starts_as_larp_and_hyper_nvidia_as_vodka() {
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        for (hyper, base, program) in [
+            ("hyper-amd", "larp-amd", "larp.exe"),
+            ("hyper-nvidia", "vodka", "vodka.exe"),
+        ] {
+            let engine = by_id(hyper).unwrap();
+            assert_eq!(engine.program, program);
+            assert!(engine.mods && of_larp(engine) && !engine.builtin);
+            assert_eq!(engine.own_keys, by_id(base).unwrap().own_keys);
+            assert_eq!(engine.cards, by_id(base).unwrap().cards);
+            let dir = Path::new(r"D:\H\motores").join(hyper);
+            let (ours, theirs) = (start_of(hyper, &w, &dir), start_of(base, &w, &dir));
+            assert_eq!(texts(&ours), texts(&theirs));
+            // The same, each with folders of its own.
+            let renamed: Vec<(String, String)> = theirs
+                .env
+                .iter()
+                .map(|(k, v)| {
+                    let own = format!(r"motores\{hyper}");
+                    (k.clone(), v.replace(&format!(r"motores\{base}"), &own))
+                })
+                .collect();
+            assert_eq!(ours.env, renamed);
+        }
     }
 
     #[test]
@@ -1351,6 +1465,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let of = |id: &str| lacks(by_id(id).unwrap(), data.path()).map(|kit| kit.id);
         assert_eq!(of("vodka"), Some("d3d12"));
+        assert_eq!(of("hyper-nvidia"), Some("d3d12"));
         for id in ["larp-amd", "larp-nvidia", "minixs", "darner", "hyper-amd"] {
             assert_eq!(of(id), None, "{id}");
         }
@@ -1402,6 +1517,8 @@ mod tests {
             ("larp-nvidia", "LARP_CONTROLS_INI", "controls.ini"),
             ("minixs", "LARP_CONTROLS_INI", "controls.ini"),
             ("vodka", "LARP_MNK_BINDINGS", "bindings.ini"),
+            ("hyper-amd", "LARP_CONTROLS_INI", "controls.ini"),
+            ("hyper-nvidia", "LARP_MNK_BINDINGS", "bindings.ini"),
         ] {
             let start = start_of(id, &w, Path::new("."));
             assert_eq!(

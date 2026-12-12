@@ -64,7 +64,7 @@ pub const ULTRA: &[(&str, &str)] = &[
     ("HYPER30X_PORT_JOURNAL", "1"),
 ];
 
-/// What the Hyper NVIDIA engine leaves out of a profile: the renderer
+/// What an NVIDIA card leaves out of a profile: the renderer
 /// patches that read the title's memory in place, across the bus, which on
 /// NVIDIA cards fell to 3 fps (VIctory-NVIDIA ffe92c57: "port constants off
 /// unless set (in-place memory read over the bus: 3 fps)").
@@ -112,7 +112,7 @@ pub fn choose(asked: Option<&str>) -> (Profile, Option<String>) {
 }
 
 /// Picks the profile and sets each of its switches that `is_set` says the
-/// user has not set, through `set`; for the Hyper NVIDIA engine (`nvidia`)
+/// user has not set, through `set`; on an NVIDIA card (`nvidia`)
 /// without [`NOT_ON_NVIDIA`].
 pub fn apply_with(
     asked: Option<&str>,

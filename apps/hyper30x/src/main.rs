@@ -274,9 +274,10 @@ fn main() -> Result<()> {
     }
     display::dpi_aware();
     let config = hyper30x_core::Config::load().unwrap_or_default();
-    // The Hyper NVIDIA engine: the profile without the patches that read
-    // the title's memory over the bus (`profile::NOT_ON_NVIDIA`).
-    let nvidia = config.engine.as_deref() == Some("hyper-nvidia");
+    // On an NVIDIA card, the profile without the patches that read the
+    // title's memory over the bus (`profile::NOT_ON_NVIDIA`).
+    let nvidia = hyper30x_gpu::adapter::preferred_gpu()
+        .is_some_and(|gpu| gpu.vendor == hyper30x_gpu::adapter::NVIDIA);
     // SAFETY: first thing in `main`, before any other thread exists.
     let (applied, chosen) = unsafe {
         (

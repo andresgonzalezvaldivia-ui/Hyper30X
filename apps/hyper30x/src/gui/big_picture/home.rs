@@ -198,6 +198,16 @@ impl Launcher {
             }
             return;
         }
+        if !crate::engines::prepares(self.engine) {
+            self.tell(
+                trf(
+                    "{name} lo prepara solo al abrir el juego.",
+                    &[("name", &self.engine.name)],
+                ),
+                false,
+            );
+            return;
+        }
         if self.game.is_some() {
             self.tell("Cierra el juego para prepararlo.", true);
             return;
@@ -769,7 +779,7 @@ impl Launcher {
                 (state, ACCENT)
             } else if self
                 .current_title_id()
-                .is_some_and(|id| self.consola.is_prepared(id, &crate::system::build_id()))
+                .is_some_and(|id| self.ready_to_play(id))
             {
                 (tr("Listo").to_owned(), OK)
             } else {

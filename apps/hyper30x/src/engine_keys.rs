@@ -261,9 +261,9 @@ static VODKA: Layout = Layout {
 /// The layout of `engine`, with the controls it has another way.
 fn layout(engine: &str) -> Option<(&'static Layout, &'static [Control])> {
     match engine {
-        "larp-amd" | "larp-nvidia" => Some((&LARP, &[])),
+        "hyper-amd" | "larp-amd" | "larp-nvidia" => Some((&LARP, &[])),
         "minixs" => Some((&LARP, MINIXS)),
-        "vodka" => Some((&VODKA, &[])),
+        "hyper-nvidia" | "vodka" => Some((&VODKA, &[])),
         _ => None,
     }
 }

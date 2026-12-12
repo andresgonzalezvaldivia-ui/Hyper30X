@@ -332,7 +332,7 @@ impl Launcher {
             Item::Performance => (
                 "Rendimiento",
                 "Más FPS o más calidad",
-                tr(super::super::profile_label(self.profile)).to_owned(),
+                self.of_classic(tr(super::super::profile_label(self.profile)).to_owned()),
                 MUTED,
             ),
             Item::Resolution => (
@@ -354,7 +354,7 @@ impl Launcher {
             Item::Prepare => {
                 let ready = self
                     .current_title_id()
-                    .is_some_and(|id| self.consola.is_prepared(id, &crate::system::build_id()));
+                    .is_some_and(|id| self.ready_to_play(id));
                 (
                     "Preparar juego",
                     "Crea sus shaders antes de jugar",
@@ -393,7 +393,7 @@ impl Launcher {
             Item::MotionBlur => (
                 "Desenfoque de movimiento",
                 "El del propio juego",
-                yes_no(self.motion_blur),
+                self.of_classic(yes_no(self.motion_blur)),
                 MUTED,
             ),
             Item::Fullscreen => (
@@ -648,6 +648,9 @@ impl Launcher {
                     self.engine = next;
                     self.save();
                 }
+            }
+            Item::Performance | Item::MotionBlur if !self.engine.builtin => {
+                self.tell("Solo en Hyper clásico: este motor tiene los suyos.", false);
             }
             Item::Performance => {
                 self.profile = match self.profile {

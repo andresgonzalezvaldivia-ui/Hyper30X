@@ -118,11 +118,18 @@ En la ventana de escritorio:
     **Copiar informe** lo vuelve a copiar y, tras un cierre de la GPU,
     **Reintentar en modo seguro** lo lanza con el perfil seguro.
 - **Motor**: el emulador que corre el juego ([engines.rs](apps/hyper30x/src/engines.rs)):
-  - **Hyper AMD**: el de Hyper30X (el recomendado con una Radeon).
-  - **Hyper NVIDIA**: el mismo sin los dos parches del renderizador que leen
-    la memoria del juego a través del bus (`HYPER30X_PORT_CONSTANTS` y
-    `_CBV`), que en NVIDIA bajan a 3 FPS según VIctory-NVIDIA (el
-    recomendado con una GeForce; sin probar en una).
+  - **Hyper AMD** (el recomendado con una Radeon RX 6000 o más nueva): el
+    larp 1.3.1 para AMD de [LarpCity](https://github.com/larpcity/larp) con
+    mejoras posteriores de sus autores y nuestras. Carga los mods.
+  - **Hyper NVIDIA** (el recomendado con una GeForce RTX; sin probar en una):
+    el [vodka](https://github.com/skuza-oss/vodka) 0.6.3 de skuza con mejoras
+    de larp que le faltaban. Carga los mods y necesita Direct3D 12 Agility,
+    de Microsoft (se descarga en **Motor**, en Componentes).
+  - **Hyper clásico**: el Hyper de antes de la 1.4.0, dentro de
+    `Hyper30X.exe`: con sus perfiles, **Preparar** y el modo de poca memoria.
+    En NVIDIA va sin los dos parches que leen la memoria del juego a través
+    del bus (`HYPER30X_PORT_CONSTANTS` y `_CBV`), que ahí bajan a 3 FPS
+    según VIctory-NVIDIA.
   - **Belobug**: la base tal cual (cd8dfc0, su última versión; su repositorio
     ya no está en GitHub), con los ajustes de su `scripts/play.ps1`.
   - **victory-amd** de [eikkapine](https://github.com/eikkapine/victory-amd)

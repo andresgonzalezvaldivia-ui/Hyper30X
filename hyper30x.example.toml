@@ -63,7 +63,8 @@ usar = true
 # The launcher's language: "es" (español) or "en" (English). Unset: the
 # system's.
 idioma = "es"
-# The engine the game runs on: "hyper-amd", "hyper-nvidia", "belobug",
+# The engine the game runs on: "hyper-amd", "hyper-nvidia",
+# "hyper-clasico", "larp-amd", "larp-nvidia", "minixs", "vodka", "belobug",
 # "victory-amd" or "darner" (the launcher's Motor page). Unset: Hyper
 # for the PC's card.
 motor = "hyper-amd"

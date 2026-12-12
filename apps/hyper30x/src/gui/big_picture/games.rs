@@ -516,7 +516,6 @@ impl Launcher {
         if ids.is_empty() {
             return;
         }
-        let build = crate::system::build_id();
         self.paint_lines(painter, area, h, ids.len(), |me, painter, i, r| {
             let title_id = ids[i];
             let Some(game) = me.consola.game(title_id).cloned() else {
@@ -534,7 +533,7 @@ impl Launcher {
                 theme::regular(0.02 * h),
                 TEXT,
             );
-            let prepared = me.consola.is_prepared(title_id, &build);
+            let prepared = me.ready_to_play(title_id);
             painter.text(
                 Pos2::new(logo.right() + 0.014 * h, r.center().y + 0.002 * h),
                 Align2::LEFT_TOP,
