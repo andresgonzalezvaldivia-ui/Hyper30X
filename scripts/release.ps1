@@ -29,12 +29,38 @@ Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
 # The engines of other authors: GPL-3.0 like Hyper30X; their source is where
 # FUENTE.txt says (Belobug's, whose repository is gone, in this repository's
-# motor/belobug branch; Darner's also in its motor/darner branch).
+# motor/belobug branch; Darner's also in its motor/darner branch). Licences:
+# the notices of what is compiled into each. Shaders: its replacement shaders,
+# which it reads from shader-replace\ beside it.
+$repo = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X'
+$larpLicences = @{
+    'D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
+    'D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
+    'NIS-LICENSE.txt'     = 'crates\larp-gpu\src\nis\LICENSE.txt'
+}
 $bundled = @(
-    @{ Id = 'belobug'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/belobug'; Build = '--features diagnostics' },
-    @{ Id = 'victory-amd'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/eikkapine/victory-amd'; Build = '' },
-    @{ Id = 'darner'; Exe = 'darner.exe'; Package = 'darner'; Source = 'https://codefloe.com/TrustNo1/Darner (también en https://github.com/andresgonzalezvaldivia-ui/Hyper30X/tree/motor/darner)'; Build = '' }
+    @{ Id = 'larp-amd'; Exe = 'larp.exe'; Package = 'larp'; Source = 'https://github.com/larpcity/larp'; Shaders = $true; Licences = $larpLicences },
+    @{ Id = 'larp-nvidia'; Exe = 'larp.exe'; Package = 'larp'; Source = 'https://github.com/larpcity/larp'; Shaders = $true; Licences = $larpLicences },
+    @{ Id = 'minixs'; Exe = 'MiniXS.exe'; Package = 'larp'; Source = 'https://github.com/Androtim/MiniXS'; Licences = $larpLicences + @{ 'NOTICE.txt' = 'NOTICE' } },
+    @{ Id = 'vodka'; Exe = 'vodka.exe'; Package = 'larp'; Source = 'https://github.com/skuza-oss/vodka'; Shaders = $true; Licences = @{
+            'D3D12MA-LICENSE.txt'      = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
+            'D3D12MA-NOTICES.txt'      = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
+            'VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
+            'opus-COPYING.txt'         = 'third-party\opus-1.5.2\COPYING'
+            'libdeflate-COPYING.txt'   = 'third-party\libdeflate-1.27\COPYING'
+        }
+    },
+    @{ Id = 'belobug'; Exe = 'victory.exe'; Package = 'victory'; Source = "$repo/tree/motor/belobug"; Build = '--features diagnostics' },
+    @{ Id = 'victory-amd'; Exe = 'victory.exe'; Package = 'victory'; Source = 'https://github.com/eikkapine/victory-amd' },
+    @{ Id = 'darner'; Exe = 'darner.exe'; Package = 'darner'; Source = "https://codefloe.com/TrustNo1/Darner (también en $repo/tree/motor/darner)" }
 )
+# The replacement shaders an engine no longer uses (its RETIRED list) are
+# left out, as its own package does.
+function Get-Retired([string] $src) {
+    $code = (Get-Content -Raw "$src\crates\larp-gpu\src\shader_replace.rs") -replace '(?m)//.*$', ''
+    $list = [regex]::Match($code, '(?s)const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
+    [regex]::Matches($list.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value }
+}
 foreach ($e in $bundled) {
     $built = "$Engines\target\$($e.Id)\release\$($e.Exe)"
     $src = "$Engines\src\$($e.Id)"
@@ -47,6 +73,17 @@ foreach ($e in $bundled) {
     Copy-Item $built "$dir\$($e.Exe)"
     Copy-Item "$src\LICENSE" "$dir\LICENSE"
     if (Test-Path "$src\CREDITS.md") { Copy-Item "$src\CREDITS.md" "$dir\CREDITS.md" }
+    if ($e.Licences) {
+        New-Item -ItemType Directory -Force "$dir\licencias" | Out-Null
+        foreach ($file in $e.Licences.Keys) { Copy-Item "$src\$($e.Licences[$file])" "$dir\licencias\$file" }
+    }
+    if ($e.Shaders) {
+        $retired = @(Get-Retired $src)
+        New-Item -ItemType Directory -Force "$dir\shader-replace" | Out-Null
+        Get-ChildItem "$src\target\shader-replace" -File |
+            Where-Object { $retired -notcontains [IO.Path]::GetFileNameWithoutExtension($_.Name) } |
+            Copy-Item -Destination "$dir\shader-replace"
+    }
     $commit = (git -C $src rev-parse HEAD).Trim()
     # Through cmd: a tagless commit's complaint on stderr would stop this
     # script in Windows PowerShell.
@@ -56,7 +93,7 @@ Motor $($e.Id) para Hyper30X: $($e.Exe) compilado sin cambios de su código
 fuente, con cargo build --release --locked -p $($e.Package)$(if ($e.Build) { " $($e.Build)" }).
 Código fuente: $($e.Source)
 Versión: $(if ($tag) { "$tag, " })commit $commit
-Licencia: GPL-3.0 (LICENSE, al lado).
+Licencia: GPL-3.0 (LICENSE, al lado)$(if ($e.Licences) { "; lo que lleva dentro de otros, en licencias\" }).
 "@
 }
 # Big Picture's sounds (Kenney's Interface Sounds, CC0), played from

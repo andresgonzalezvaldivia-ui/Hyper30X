@@ -590,6 +590,22 @@ const PAIRS: &[(&str, &str)] = &[
         "El sucesor de VIctory-NVIDIA, para AMD y NVIDIA: en una RX 6950 XT con 32 GB dio unos 17 FPS jugando. Con NVIDIA usa DLSS (con los archivos de NVIDIA, que pide al empezar); menú F1 en el juego.",
         "VIctory-NVIDIA's successor, for AMD and NVIDIA: on an RX 6950 XT with 32 GB it gave about 17 FPS in play. On NVIDIA it uses DLSS (with NVIDIA's files, which it asks for at the start); F1 menu in the game.",
     ),
+    (
+        "El larp de LarpCity para Radeon RX 6000 o más nueva: en una RX 6950 XT, sus versiones dan de 25 a 30 FPS jugando. Trae las teclas de PC de GTA V y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        "LarpCity's larp for Radeon RX 6000 or newer: on an RX 6950 XT its versions give 25 to 30 FPS in play. It has GTA V's PC keys and always uses ray tracing; F10 opens its menu in the game.",
+    ),
+    (
+        "El larp de LarpCity para GeForce RTX, con DLSS y sus cuadros generados. Trae las teclas de PC de GTA V y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        "LarpCity's larp for GeForce RTX, with DLSS and its generated frames. It has GTA V's PC keys and always uses ray tracing; F10 opens its menu in the game.",
+    ),
+    (
+        "Nace de larp y cuida la memoria: es el que probar con 8 GB de VRAM o 16 GB de RAM. Para AMD y NVIDIA, con las teclas de PC de GTA V; F10 abre su menú en el juego.",
+        "Comes from larp and is careful with memory: the one to try with 8 GB of VRAM or 16 GB of RAM. For AMD and NVIDIA, with GTA V's PC keys; F10 opens its menu in the game.",
+    ),
+    (
+        "Nace de larp y va a por los FPS: solo GeForce RTX (en AMD se cierra). Según su autor, un 20 % más que larp en una RTX 3070. Necesita Direct3D 12 Agility, de Microsoft.",
+        "Comes from larp and goes for FPS: GeForce RTX only (it closes on AMD). By its author, 20 % more than larp on an RTX 3070. It needs Microsoft's Direct3D 12 Agility.",
+    ),
     ("Recomendado para tu tarjeta", "Recommended for your card"),
     ("En uso", "In use"),
     ("Usar", "Use"),
@@ -1026,6 +1042,13 @@ mod tests {
             .filter(|(es, en)| !seen.insert(*es) && table()[es] != *en)
             .collect();
         assert!(twice.is_empty(), "{twice:?}");
+    }
+
+    #[test]
+    fn every_engine_is_described_in_english_too() {
+        for engine in crate::engines::ENGINES {
+            assert_ne!(tr_in(Lang::En, engine.about), engine.about, "{}", engine.id);
+        }
     }
 
     #[test]

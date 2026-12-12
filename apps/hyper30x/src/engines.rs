@@ -1,12 +1,13 @@
 //! The engines the game can run on (the launcher's Motor page): Hyper, this
 //! program's own, tuned for AMD or for NVIDIA cards, and builds of other
-//! authors' forks of VIctory, bundled beside it (`motores\<id>\<its
-//! program>`) and started the way their authors start them: Belobug's (its
-//! `scripts/play.ps1`), eikkapine's victory-amd (its launcher's settings for
-//! the PC, `release/VIctory.ps1`) and TrustNo1's Darner, VIctory-NVIDIA's
-//! successor (its own `play`). Each keeps its cache and saves in folders of
-//! its own under Hyper30X's (`motores\<id>`), apart from Hyper's and from
-//! each other.
+//! authors' engines, bundled beside it (`motores\<id>\<its program>`) and
+//! started the way their authors start them: LarpCity's larp (its package's
+//! `launch.ps1`), its forks MiniXS (its own `play`) and vodka (its README's
+//! command), TrustNo1's Darner (its own `play`), eikkapine's victory-amd (its
+//! launcher's settings for the PC, `release/VIctory.ps1`) and Belobug's (its
+//! `scripts/play.ps1`). Each keeps its cache and saves in folders of its own
+//! under Hyper30X's (`motores\<id>`), apart from Hyper's and from each
+//! other.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,10 @@ pub struct Engine {
     pub own_keys: &'static [u8],
 }
 
+/// What larp and vodka use themselves: F5 on foot, F6 the mouse, F7 first
+/// person, F8 the car's camera, F9 their panel, F10 their menu.
+const LARP_KEYS: &[u8] = &[0x74, 0x75, 0x76, 0x77, 0x78, 0x79];
+
 pub const ENGINES: &[Engine] = &[
     Engine {
         id: "hyper-amd",
@@ -67,6 +72,56 @@ pub const ENGINES: &[Engine] = &[
         builtin: true,
         program: "",
         own_keys: &[],
+    },
+    Engine {
+        id: "larp-amd",
+        name: "larp AMD",
+        author: "LarpCity",
+        version: "v1.3.1-amd",
+        cards: Cards::Amd,
+        about: "El larp de LarpCity para Radeon RX 6000 o más nueva: en una RX 6950 XT, sus versiones dan de 25 a 30 FPS jugando. Trae las teclas de PC de GTA V y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        source: "https://github.com/larpcity/larp",
+        builtin: false,
+        program: "larp.exe",
+        own_keys: LARP_KEYS,
+    },
+    Engine {
+        id: "larp-nvidia",
+        name: "larp NVIDIA",
+        author: "LarpCity",
+        version: "v1.3.1",
+        cards: Cards::Nvidia,
+        about: "El larp de LarpCity para GeForce RTX, con DLSS y sus cuadros generados. Trae las teclas de PC de GTA V y siempre usa trazado de rayos; F10 abre su menú en el juego.",
+        source: "https://github.com/larpcity/larp",
+        builtin: false,
+        program: "larp.exe",
+        own_keys: LARP_KEYS,
+    },
+    Engine {
+        id: "minixs",
+        name: "MiniXS",
+        author: "Androtim",
+        version: "v2.1.2",
+        cards: Cards::Any,
+        about: "Nace de larp y cuida la memoria: es el que probar con 8 GB de VRAM o 16 GB de RAM. Para AMD y NVIDIA, con las teclas de PC de GTA V; F10 abre su menú en el juego.",
+        source: "https://github.com/Androtim/MiniXS",
+        builtin: false,
+        program: "MiniXS.exe",
+        // F1 and F10 its menu, F3 its panel, F5 on foot, F6 the mouse, F7
+        // first person, F8 the car's camera, F12 a screenshot.
+        own_keys: &[0x70, 0x72, 0x74, 0x75, 0x76, 0x77, 0x79, 0x7B],
+    },
+    Engine {
+        id: "vodka",
+        name: "vodka",
+        author: "skuza",
+        version: "v0.6.3",
+        cards: Cards::Nvidia,
+        about: "Nace de larp y va a por los FPS: solo GeForce RTX (en AMD se cierra). Según su autor, un 20 % más que larp en una RTX 3070. Necesita Direct3D 12 Agility, de Microsoft.",
+        source: "https://github.com/skuza-oss/vodka",
+        builtin: false,
+        program: "vodka.exe",
+        own_keys: LARP_KEYS,
     },
     Engine {
         id: "belobug",
@@ -151,7 +206,7 @@ pub fn suits(engine: &Engine, vendor: Option<u32>) -> bool {
 }
 
 /// The prefixes of the switches Hyper30X and the engines read.
-const SWITCHES: &[&str] = &["HYPER30X_", "VICTORY_", "DARNER_", "MIMALLOC_"];
+const SWITCHES: &[&str] = &["HYPER30X_", "VICTORY_", "DARNER_", "LARP_", "MIMALLOC_"];
 
 /// Whether a variable of the launcher's environment is a switch of Hyper30X
 /// or of an engine, which a start does not pass on: each start sets its own.
@@ -196,6 +251,8 @@ pub struct Wanted<'a> {
     pub threads: usize,
     pub gpu_name: &'a str,
     pub vendor: Option<u32>,
+    /// The launcher's language (`es`, `en`).
+    pub language: &'a str,
     /// Hyper30X's cache and saves folders: the engine's go under them.
     pub cache_dir: &'a Path,
     pub data_dir: &'a Path,
@@ -225,6 +282,9 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
     let (args, env) = match engine.id {
         "belobug" => belobug(wanted, &cache, &data, &game_dir),
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
+        "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
+        "minixs" => minixs(wanted, &cache, &data),
+        "vodka" => vodka(wanted, &cache, &data),
         _ => darner(wanted, &data),
     };
     Start {
@@ -611,6 +671,93 @@ fn darner(w: &Wanted, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
     (args, vec![("DARNER_HOME".into(), path_string(data))])
 }
 
+/// Where the files of the cards' and Windows' makers go once the player
+/// downloads them (`D3D12`, `fsr`, `dlss`, `streamline`): no copy of
+/// Hyper30X brings them.
+pub fn kits(data_dir: &Path) -> PathBuf {
+    data_dir.join("componentes")
+}
+
+/// What every engine of larp's family reads (its `LARP_*` switches; a fork
+/// leaves the ones it does not know alone).
+fn larp_family(w: &Wanted, cache: &Path, data: &Path) -> Vec<(String, String)> {
+    let mut env = pairs(&[
+        ("LARP_FRAME_RATE", if w.unlocked_fps { "60" } else { "30" }),
+        (
+            "LARP_DISPLAY_MODE",
+            if w.fullscreen {
+                "borderless"
+            } else {
+                "windowed"
+            },
+        ),
+        (
+            "LARP_PERF_OVERLAY",
+            if w.fps_counter { "mini" } else { "off" },
+        ),
+        ("LARP_LANGUAGE", w.language),
+    ]);
+    env.push(("LARP_CACHE_DIR".into(), path_string(cache)));
+    env.push(("LARP_DATA_DIR".into(), path_string(data)));
+    if let Some((width, height)) = w.output {
+        env.push(("LARP_RESOLUTION".into(), format!("{width}x{height}")));
+    }
+    let kits = kits(w.data_dir);
+    for (name, folder, file) in [
+        ("LARP_FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
+        ("LARP_DLSS_PATH", "dlss", "nvngx_dlss.dll"),
+        ("LARP_STREAMLINE_DIR", "streamline", "sl.interposer.dll"),
+    ] {
+        let folder = kits.join(folder);
+        if folder.join(file).is_file() {
+            env.push((name.into(), path_string(&folder)));
+        }
+    }
+    env
+}
+
+/// larp 1.3.1: the command of its package's `launch.ps1`, past the first
+/// screens as there.
+fn larp(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+    let console = if w.series_s { "series-s" } else { "series-x" };
+    let args = vec![
+        "run".into(),
+        w.exe.into(),
+        "--execute".into(),
+        "--console".into(),
+        console.into(),
+        "--".into(),
+        "-skipToIIS".into(),
+    ];
+    (args, larp_family(w, cache, data))
+}
+
+/// MiniXS 2.1.2: its own `play`, which picks its memory budgets for the card
+/// by itself, with its logs and kits here (`VICTORY_HOME`: by default
+/// `%LOCALAPPDATA%\victory`) and its menu's changes kept from MiniXS's own
+/// launcher.
+fn minixs(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+    let mut args: Vec<OsString> = vec!["play".into(), w.exe.into()];
+    if w.series_s {
+        args.push("--series-s".into());
+    }
+    args.extend(["--".into(), "-skipToIIS".into()]);
+    let mut env = larp_family(w, cache, data);
+    env.push(("VICTORY_HOME".into(), path_string(data)));
+    env.push(("LARP_LAUNCHER_SYNC".into(), "0".into()));
+    env.push(("LARP_HW_RT".into(), u8::from(w.ray_tracing).to_string()));
+    (args, env)
+}
+
+/// vodka 0.6.3: larp's command, with its own switch for ray tracing (`off`:
+/// the rays hit nothing).
+fn vodka(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+    let (args, mut env) = larp(w, cache, data);
+    let rays = if w.ray_tracing { "hardware" } else { "off" };
+    env.push(("LARP_RT".into(), rays.into()));
+    (args, env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,6 +777,7 @@ mod tests {
             threads: 32,
             gpu_name: "AMD Radeon RX 6950 XT",
             vendor: Some(AMD),
+            language: "es",
             cache_dir: dirs,
             data_dir: dirs,
         }
@@ -807,6 +955,18 @@ mod tests {
             program(by_id("belobug").unwrap()),
             Some(root.join("belobug").join("victory.exe"))
         );
+        for (id, exe) in [
+            ("larp-amd", "larp.exe"),
+            ("larp-nvidia", "larp.exe"),
+            ("minixs", "MiniXS.exe"),
+            ("vodka", "vodka.exe"),
+        ] {
+            assert_eq!(
+                program(by_id(id).unwrap()),
+                Some(root.join(id).join(exe)),
+                "{id}"
+            );
+        }
     }
 
     #[test]
@@ -815,6 +975,7 @@ mod tests {
             "HYPER30X_FAST",
             "VICTORY_THIN",
             "DARNER_PANEL",
+            "LARP_FRAME_RATE",
             "MIMALLOC_PURGE_DELAY",
         ] {
             assert!(leftover(name), "{name}");
@@ -832,6 +993,177 @@ mod tests {
                 .filter(|e| e.builtin)
                 .all(|e| e.own_keys.is_empty())
         );
+    }
+
+    /// The start of `id` as the launcher asks for it, its program in `dir`.
+    fn start_of(id: &str, wanted: &Wanted, dir: &Path) -> Start {
+        let engine = by_id(id).unwrap();
+        start_at(engine, wanted, dir.join(engine.program), dir.to_path_buf())
+    }
+
+    fn texts(start: &Start) -> Vec<String> {
+        start
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    const EXE: &str = r"D:\Juego\game_scarlett_master.exe";
+    const DATA: &str = r"D:\Datos";
+
+    #[test]
+    fn larp_runs_with_the_launchers_choices() {
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        let start = start_of("larp-amd", &w, Path::new("."));
+        assert_eq!(
+            texts(&start),
+            [
+                "run",
+                EXE,
+                "--execute",
+                "--console",
+                "series-x",
+                "--",
+                "-skipToIIS"
+            ]
+        );
+        for (name, want) in [
+            ("LARP_RESOLUTION", "1920x1080"),
+            ("LARP_FRAME_RATE", "30"),
+            ("LARP_DISPLAY_MODE", "borderless"),
+            ("LARP_PERF_OVERLAY", "mini"),
+            ("LARP_LANGUAGE", "es"),
+            ("LARP_CACHE_DIR", r"D:\Datos\motores\larp-amd"),
+            ("LARP_DATA_DIR", r"D:\Datos\motores\larp-amd"),
+        ] {
+            assert_eq!(value(&start, name), Some(want), "{name}");
+        }
+        let other = Wanted {
+            series_s: true,
+            output: None,
+            unlocked_fps: true,
+            fullscreen: false,
+            fps_counter: false,
+            language: "en",
+            ..w
+        };
+        let start = start_of("larp-nvidia", &other, Path::new("."));
+        assert_eq!(texts(&start)[4], "series-s");
+        assert_eq!(value(&start, "LARP_RESOLUTION"), None);
+        assert_eq!(value(&start, "LARP_FRAME_RATE"), Some("60"));
+        assert_eq!(value(&start, "LARP_DISPLAY_MODE"), Some("windowed"));
+        assert_eq!(value(&start, "LARP_PERF_OVERLAY"), Some("off"));
+        assert_eq!(value(&start, "LARP_LANGUAGE"), Some("en"));
+        assert_eq!(
+            value(&start, "LARP_DATA_DIR"),
+            Some(r"D:\Datos\motores\larp-nvidia")
+        );
+    }
+
+    #[test]
+    fn minixs_plays_with_its_own_command_and_keeps_its_files_here() {
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        let start = start_of("minixs", &w, Path::new("."));
+        assert_eq!(texts(&start), ["play", EXE, "--", "-skipToIIS"]);
+        // Its logs and kits go under its home, %LOCALAPPDATA%\victory if unset.
+        assert_eq!(
+            value(&start, "VICTORY_HOME"),
+            Some(r"D:\Datos\motores\minixs")
+        );
+        // Its F10 menu writes to MiniXS's own launcher, which is not here.
+        assert_eq!(value(&start, "LARP_LAUNCHER_SYNC"), Some("0"));
+        assert_eq!(value(&start, "LARP_HW_RT"), Some("0"));
+        assert_eq!(value(&start, "LARP_RESOLUTION"), Some("1920x1080"));
+        let traced = Wanted {
+            series_s: true,
+            ray_tracing: true,
+            ..w
+        };
+        let start = start_of("minixs", &traced, Path::new("."));
+        assert_eq!(
+            texts(&start),
+            ["play", EXE, "--series-s", "--", "-skipToIIS"]
+        );
+        assert_eq!(value(&start, "LARP_HW_RT"), Some("1"));
+    }
+
+    #[test]
+    fn vodka_runs_like_larp_with_its_own_ray_tracing_switch() {
+        let nvidia = Wanted {
+            vendor: Some(NVIDIA),
+            ..wanted(Path::new(EXE), Path::new(DATA))
+        };
+        let start = start_of("vodka", &nvidia, Path::new("."));
+        assert_eq!(texts(&start)[..4], ["run", EXE, "--execute", "--console"]);
+        assert_eq!(value(&start, "LARP_RT"), Some("off"));
+        assert_eq!(
+            value(&start, "LARP_CACHE_DIR"),
+            Some(r"D:\Datos\motores\vodka")
+        );
+        let traced = Wanted {
+            ray_tracing: true,
+            ..nvidia
+        };
+        let start = start_of("vodka", &traced, Path::new("."));
+        assert_eq!(value(&start, "LARP_RT"), Some("hardware"));
+    }
+
+    #[test]
+    fn larps_family_is_told_where_the_makers_files_are_once_downloaded() {
+        let data = tempfile::tempdir().unwrap();
+        let w = wanted(Path::new(EXE), data.path());
+        let start = start_of("larp-amd", &w, Path::new("."));
+        for name in ["LARP_FSR_PATH", "LARP_DLSS_PATH", "LARP_STREAMLINE_DIR"] {
+            assert_eq!(value(&start, name), None, "{name}");
+        }
+        let kits = kits(data.path());
+        for (folder, file) in [
+            ("fsr", "amd_fidelityfx_loader_dx12.dll"),
+            ("dlss", "nvngx_dlss.dll"),
+            ("streamline", "sl.interposer.dll"),
+        ] {
+            std::fs::create_dir_all(kits.join(folder)).unwrap();
+            std::fs::write(kits.join(folder).join(file), b"").unwrap();
+        }
+        for id in ["larp-amd", "larp-nvidia", "minixs", "vodka"] {
+            let start = start_of(id, &w, Path::new("."));
+            for (name, folder) in [
+                ("LARP_FSR_PATH", "fsr"),
+                ("LARP_DLSS_PATH", "dlss"),
+                ("LARP_STREAMLINE_DIR", "streamline"),
+            ] {
+                assert_eq!(
+                    value(&start, name),
+                    Some(&*kits.join(folder).to_string_lossy()),
+                    "{id} {name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_of_larps_family_is_offered_for_its_cards() {
+        let suited = |id: &str, vendor| suits(by_id(id).unwrap(), Some(vendor));
+        assert!(suited("larp-amd", AMD) && !suited("larp-amd", NVIDIA));
+        assert!(suited("larp-nvidia", NVIDIA) && !suited("larp-nvidia", AMD));
+        assert!(suited("minixs", AMD) && suited("minixs", NVIDIA));
+        assert!(suited("vodka", NVIDIA) && !suited("vodka", AMD));
+    }
+
+    #[test]
+    fn no_engine_is_given_a_variable_twice() {
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        for engine in ENGINES.iter().filter(|e| !e.builtin) {
+            let start = start_of(engine.id, &w, Path::new("."));
+            for (i, (name, _)) in start.env.iter().enumerate() {
+                assert!(
+                    start.env[i + 1..].iter().all(|(other, _)| other != name),
+                    "{}: {name}",
+                    engine.id
+                );
+            }
+        }
     }
 
     #[test]

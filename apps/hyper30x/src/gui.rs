@@ -1108,6 +1108,7 @@ impl Launcher {
             threads: std::thread::available_parallelism().map_or(4, |n| n.get()),
             gpu_name: self.gpu.as_ref().map_or("", |g| g.name.as_str()),
             vendor: self.gpu.as_ref().map(|g| g.vendor),
+            language: i18n::current().code(),
             cache_dir: &self.cache_dir,
             data_dir: &self.data_dir,
         };
