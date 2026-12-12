@@ -49,9 +49,9 @@ const RECORD: usize = 32;
 const STALE: &str = "another build's, replaced at the next save";
 
 /// Variables of these names change nothing a blob's name follows from:
-/// runtime knobs, logging, stall and crash diagnostics, and this switch
-/// itself.
-const RUNTIME_ONLY: [&str; 19] = [
+/// runtime knobs, scripted input, logging, stall and crash diagnostics,
+/// and this switch itself.
+const RUNTIME_ONLY: [&str; 35] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -71,6 +71,37 @@ const RUNTIME_ONLY: [&str; 19] = [
     "LARP_STACKS",
     "LARP_STACKS_AT_KILL",
     "LARP_TITLE_WATCHDOG",
+    "LARP_SUBMIT_AHEAD",
+    // The CPU convolution reverb's bypass (`larp_hle` `dsp`) and the title's
+    // recording-thread count (`apps/larp` `subrender`): neither reaches a
+    // pipeline's description, so live A/B of either keeps the manifest.
+    "LARP_DSP_REVERB",
+    "LARP_SUBRENDER_WORKERS",
+    // The input mapping and button prompts, and the mouse and driving knobs
+    // with them: the play launchers set different values of the first four
+    // (mnk/pad, keys/xbox/playstation) and of the last two between them, and
+    // all of them are read in `larp_hle`'s input module (`gameinput`) or in
+    // the host's window - none reaches a pipeline's description or a
+    // translation's settings. Leaving them in the identity threw the warm
+    // manifest away every time a run switched between launchers (say
+    // keyboard/mouse to a pad), and the whole description of the drawn
+    // pipelines was then made again: a minute or more of worker time, on
+    // every change of controller.
+    "LARP_CONTROLS",
+    "LARP_PROMPTS",
+    "LARP_MOUSE_CAMERA",
+    "LARP_KEYBOARD_DRIVING",
+    "LARP_VEHICLE_AUTO_CENTER",
+    // Hyper30X: who translates the lists, the words on the screen, the window,
+    // the mods, the cores and who decodes the sound.
+    "LARP_DEFER_LISTS",
+    "LARP_LANGUAGE",
+    "LARP_PERF_OVERLAY",
+    "LARP_DISPLAY_MODE",
+    "LARP_NO_MODS",
+    "LARP_TRAINER",
+    "LARP_CORES",
+    "LARP_AUDIO_ASYNC",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];

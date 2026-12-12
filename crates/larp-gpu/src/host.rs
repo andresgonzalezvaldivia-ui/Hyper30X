@@ -10998,19 +10998,15 @@ impl Host {
             crate::list::recycle(lists, &order);
             return;
         }
-        self.send_late(queue, |submitted| self.execute_late_locked(submitted, lists, order, queue, after));
+        self.send_late(|submitted| self.execute_late_locked(submitted, lists, order, queue, after));
     }
 
-    /// Keep a split submission atomic. Frame generation may submit again,
-    /// so report the total only once the submission lock has been released.
-    fn send_late(&self, queue: usize, send: impl FnOnce(&mut [u64; 2]) -> usize) {
+    /// Keep a split submission atomic: its groups go to the card with the
+    /// submission lock held across all of them.
+    fn send_late(&self, send: impl FnOnce(&mut [u64; 2]) -> usize) {
         self.sweep(true);
         let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
-        let n_lists = send(&mut submitted);
-        drop(submitted);
-        if queue == crate::queues::GRAPHICS && n_lists != 0 {
-            crate::dlssfg::graphics_submitted(self, n_lists);
-        }
+        send(&mut submitted);
     }
 
     /// [`Host::execute_late`] with `self.submitted` already held by the caller
@@ -15556,6 +15552,7 @@ impl Meter {
             // Counts taken only here span the frames since the last logged
             // line, not the last second's `frames`.
             let line_frames = std::mem::take(&mut self.line_frames) as f64;
+            crate::submitahead::line(line_frames);
             self.intervals_line();
             #[cfg(feature = "diagnostics")]
             crate::descriptor::makings_line();
