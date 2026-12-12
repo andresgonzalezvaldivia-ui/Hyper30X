@@ -108,6 +108,8 @@ fn table() -> &'static HashMap<&'static str, &'static str> {
 const PAIRS: &[(&str, &str)] = &[
     // The pages.
     ("Jugar", "Play"),
+    ("En juego", "Playing"),
+    ("Elige primero el juego.", "Choose the game first."),
     ("Motor", "Engine"),
     ("Teclas", "Keys"),
     ("Versiones", "Releases"),
@@ -1036,8 +1038,8 @@ const PAIRS: &[(&str, &str)] = &[
         "The engine of the 4PlayersCoop mod (an earlier larp): up to 4 players on the same screen, each with their controller. F8 opens its menu in the game.",
     ),
     (
-        "Se descarga en la pestaña Mods",
-        "Downloaded on the Mods tab",
+        "su archivo está vacío o dañado; vuelve a instalarlo",
+        "its file is empty or damaged; install it again",
     ),
     (
         "Le falta {kit}: descárgalo abajo, en Componentes",
@@ -1104,8 +1106,8 @@ const PAIRS: &[(&str, &str)] = &[
     ("{name} apagado.", "{name} is off."),
     ("{name} quitado.", "{name} removed."),
     (
-        "Queda apagado, porque juntos se cuelgan: {list}.",
-        "Turned off, because they crash together: {list}.",
+        "Encendido a la vez que {list}: juntos pueden cerrar el juego. Si pasa, apaga uno.",
+        "On together with {list}: the two may crash the game. If that happens, turn one off.",
     ),
     (
         "Descarga de {name} cancelada.",
@@ -1142,16 +1144,16 @@ const PAIRS: &[(&str, &str)] = &[
         "A trainer menu with a scene maker, scripts and online co-op with others who have it. Opens with Delete or RB + D-pad down (its own key, F7, belongs to the engines).",
     ),
     (
-        "Cargador de scripts (Luau y .asi) con su propio menú de trucos. Se abre con F4 o Insert. Choca con Kerosene y con Menyoo: al encender uno se apagan los otros.",
-        "A script loader (Luau and .asi) with its own trainer menu. Opens with F4 or Insert. It clashes with Kerosene and Menyoo: turning one on turns the others off.",
+        "Cargador de scripts (Luau y .asi) con su propio menú de trucos. Se abre con F4 o Insert.",
+        "A script loader (Luau and .asi) with its own trainer menu. Opens with F4 or Insert.",
     ),
     (
-        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor (un larp anterior), que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda.",
-        "Up to 4 players on the same screen, each with their controller. It brings its own engine (an earlier larp), chosen on the Engine page; its menu opens with F8 or RB + D-pad left.",
+        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor (un larp anterior) y se juega con su botón Jugar; su menú se abre con F8 o RB + cruceta a la izquierda.",
+        "Up to 4 players on the same screen, each with their controller. It brings its own engine (an earlier larp) and is played with its Play button; its menu opens with F8 or RB + D-pad left.",
     ),
     (
-        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor, que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda. Es la versión de prueba para AMD: a un jugador con una RX 9070 XT se le quedó el PC en negro la primera vez que entró y tuvo que reiniciarlo; la segunda fue bien.",
-        "Up to 4 players on the same screen, each with their controller. It brings its own engine, chosen on the Engine page; its menu opens with F8 or RB + D-pad left. This is the test version for AMD: one player with an RX 9070 XT got a black screen the first time they went in and had to restart the PC; the second time went well.",
+        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor y se juega con su botón Jugar; su menú se abre con F8 o RB + cruceta a la izquierda. Es la versión de prueba para AMD: a un jugador con una RX 9070 XT se le quedó el PC en negro la primera vez que entró y tuvo que reiniciarlo; la segunda fue bien.",
+        "Up to 4 players on the same screen, each with their controller. It brings its own engine and is played with its Play button; its menu opens with F8 or RB + D-pad left. This is the test version for AMD: one player with an RX 9070 XT got a black screen the first time they went in and had to restart the PC; the second time went well.",
     ),
     (
         "El escalado, los cuadros generados y la reconstrucción de rayos de NVIDIA. Solo para GeForce RTX.",

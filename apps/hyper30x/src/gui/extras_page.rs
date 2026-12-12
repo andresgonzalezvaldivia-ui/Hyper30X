@@ -167,24 +167,35 @@ fn megabytes(bytes: u64) -> String {
 }
 
 /// What a row tells of its extra.
-struct How {
-    state: State,
-    installed: Option<Installed>,
-    /// It is the engine the game runs on.
-    in_use: bool,
+pub(super) struct How {
+    pub state: State,
+    pub installed: Option<Installed>,
+    /// The game runs on the engine it is.
+    pub playing: bool,
     /// Nothing holds its files: no game runs, nothing is being put in.
-    free: bool,
+    pub free: bool,
+    /// The ones on with it that it may crash with.
+    pub at_odds: Vec<&'static str>,
+}
+
+impl How {
+    /// The warning of the ones on with it that it may crash with.
+    pub fn warning(&self) -> Option<String> {
+        let line =
+            "Encendido a la vez que {list}: juntos pueden cerrar el juego. Si pasa, apaga uno.";
+        (!self.at_odds.is_empty()).then(|| i18n::trf(line, &[("list", &self.at_odds.join(", "))]))
+    }
 }
 
 /// What a click in a row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Ask {
+pub(super) enum Ask {
     Bring,
     Stop,
     Turn(bool),
     Remove,
     /// To play on the engine it is.
-    Use,
+    Play,
     Page,
 }
 
@@ -202,6 +213,9 @@ fn row(ui: &mut egui::Ui, first: bool, extra: &Extra, how: &How) -> Option<Ask> 
         .filter(|there| there.version != extra.version);
     if let Some(there) = old {
         let line = i18n::trf("Tienes la versión {v}.", &[("v", &there.version)]);
+        detail.push_str(&format!("\n{line}"));
+    }
+    if let Some(line) = how.warning() {
         detail.push_str(&format!("\n{line}"));
     }
     let asked = Cell::new(None);
@@ -245,8 +259,10 @@ fn row(ui: &mut egui::Ui, first: bool, extra: &Extra, how: &How) -> Option<Ask> 
                 button(ui, true, "Su página", Ask::Page);
             }
             (State::Idle, Some(there)) => {
-                if extra.engine.is_some() && !how.in_use {
-                    button(ui, true, "Usar", Ask::Use);
+                if how.playing {
+                    label(ui, "En juego", OK);
+                } else if extra.engine.is_some() {
+                    button(ui, how.free, "Jugar", Ask::Play);
                 } else if extra.has_switch() {
                     let mut on = there.on;
                     ui.add_enabled_ui(how.free, |ui| theme::switch(ui, &mut on));
@@ -254,7 +270,7 @@ fn row(ui: &mut egui::Ui, first: bool, extra: &Extra, how: &How) -> Option<Ask> 
                         asked.set(Some(Ask::Turn(on)));
                     }
                 } else {
-                    label(ui, if how.in_use { "En uso" } else { "Instalado" }, OK);
+                    label(ui, "Instalado", OK);
                 }
                 button(ui, how.free, "Quitar", Ask::Remove);
                 if there.current {
@@ -271,15 +287,13 @@ fn row(ui: &mut egui::Ui, first: bool, extra: &Extra, how: &How) -> Option<Ask> 
 /// How each one that is here is, by its id.
 type Seen = HashMap<&'static str, Installed>;
 
-/// The names of the ones `extra` crashes with that were on `before`, and
-/// are not `after`.
-fn went_off(extra: &Extra, before: &Seen, after: &Seen) -> Vec<&'static str> {
-    let on = |seen: &Seen, id: &str| seen.get(id).is_some_and(|there| there.on);
-    let off = extra
-        .clashes
-        .iter()
-        .filter(|id| on(before, id) && !on(after, id));
-    off.filter_map(|id| Some(extras::by_id(id)?.name)).collect()
+/// The names of the ones on that `extra`, on too, may crash with.
+fn at_odds(extra: &Extra, seen: &Seen) -> Vec<&'static str> {
+    let on = |id: &str| seen.get(id).is_some_and(|there| there.on);
+    let others = extra.clashes.iter().filter(|id| on(extra.id) && on(id));
+    others
+        .filter_map(|id| Some(extras::by_id(id)?.name))
+        .collect()
 }
 
 /// What the launcher keeps of the mods and the components.
@@ -389,23 +403,14 @@ impl Launcher {
         }
     }
 
-    /// Looks again at what is here, after a change to `extra`: `template`,
-    /// and the ones that went off with it.
+    /// Looks again at what is here, after a change to `extra`: `template`.
     fn changed(&mut self, extra: &Extra, template: &str) -> String {
-        let before = std::mem::take(&mut self.extras.seen);
         self.extras.look(&self.data_dir);
-        let mut text = i18n::trf(template, &[("name", &extra.name)]);
-        let off = went_off(extra, &before, &self.extras.seen);
-        if !off.is_empty() {
-            let line = "Queda apagado, porque juntos se cuelgan: {list}.";
-            text.push(' ');
-            text.push_str(&i18n::trf(line, &[("list", &off.join(", "))]));
-        }
-        text
+        i18n::trf(template, &[("name", &extra.name)])
     }
 
     /// Does what was asked of `extra`.
-    fn asked(&mut self, extra: &'static Extra, ask: Ask) {
+    pub(super) fn asked(&mut self, extra: &'static Extra, ask: Ask) {
         let done = match ask {
             Ask::Bring => {
                 self.extras.downloads.ask(extra);
@@ -419,9 +424,9 @@ impl Launcher {
                 let _ = Command::new("explorer").arg(extra.page).spawn();
                 return;
             }
-            Ask::Use => {
+            Ask::Play => {
                 if let Some(engine) = extra.engine.and_then(engines::by_id) {
-                    self.use_engine(engine);
+                    self.play_on(engine);
                 }
                 return;
             }
@@ -441,10 +446,6 @@ impl Launcher {
         match done {
             Ok(template) => {
                 let text = self.changed(extra, template);
-                if ask == Ask::Remove && extra.engine == Some(self.engine.id) {
-                    let vendor = self.gpu.as_ref().map(|g| g.vendor);
-                    self.use_engine(engines::default_for(vendor));
-                }
                 self.tell(text, false);
             }
             Err(e) => self.tell(
@@ -457,8 +458,19 @@ impl Launcher {
         }
     }
 
-    /// The rows of `list` for the PC's card.
-    fn extras_rows(&mut self, ui: &mut egui::Ui, list: &'static [Extra]) {
+    /// Plays on `engine` this time, as the face showing plays.
+    fn play_on(&mut self, engine: &'static engines::Engine) {
+        if self.exe.is_none() {
+            self.tell("Elige primero el juego.", true);
+        } else if self.mode == super::Mode::BigPicture {
+            self.play_big_on(engine);
+        } else {
+            self.start_game_on(engine, false);
+        }
+    }
+
+    /// The ones of `list` for the PC's card, and how each is.
+    pub(super) fn offers(&mut self, list: &'static [Extra]) -> Vec<(&'static Extra, How)> {
         if self
             .extras
             .looked
@@ -468,14 +480,25 @@ impl Launcher {
         }
         let free = self.game.is_none() && !self.extras.putting();
         let vendor = self.gpu.as_ref().map(|g| g.vendor);
+        let runs = self.game.is_some().then_some(self.game_engine.id);
+        extras::offered(list, vendor)
+            .map(|extra| {
+                let how = How {
+                    state: self.extras.downloads.state(extra),
+                    installed: self.extras.seen.get(extra.id).cloned(),
+                    playing: runs.is_some() && extra.engine == runs,
+                    free,
+                    at_odds: at_odds(extra, &self.extras.seen),
+                };
+                (extra, how)
+            })
+            .collect()
+    }
+
+    /// The rows of `list` for the PC's card.
+    fn extras_rows(&mut self, ui: &mut egui::Ui, list: &'static [Extra]) {
         let mut asked = None;
-        for (i, extra) in extras::offered(list, vendor).enumerate() {
-            let how = How {
-                state: self.extras.downloads.state(extra),
-                installed: self.extras.seen.get(extra.id).cloned(),
-                in_use: extra.engine == Some(self.engine.id),
-                free,
-            };
+        for (i, (extra, how)) in self.offers(list).into_iter().enumerate() {
             if let Some(ask) = row(ui, i == 0, extra, &how) {
                 asked = Some((extra, ask));
             }
@@ -775,6 +798,16 @@ mod tests {
         asked
     }
 
+    /// The texts of the row of `extra`.
+    fn said(extra: &'static Extra, how: &How) -> Vec<String> {
+        let texts = Screen::new(vec2(900.0, 400.0)).frame(vec![], &mut |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                row(ui, true, extra, how);
+            });
+        });
+        texts.into_iter().map(|(text, _)| text).collect()
+    }
+
     /// The texts drawn, and the middle of each.
     fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Pos2)> {
         fn each(shape: &egui::Shape, out: &mut Vec<(String, Pos2)>) {
@@ -798,8 +831,9 @@ mod tests {
         How {
             state,
             installed,
-            in_use: false,
+            playing: false,
             free: true,
+            at_odds: Vec::new(),
         }
     }
 
@@ -846,15 +880,32 @@ mod tests {
     }
 
     #[test]
-    fn one_that_is_an_engine_is_chosen_not_switched() {
+    fn one_that_is_an_engine_has_a_button_to_play() {
         let coop = mod_("coop-amd");
-        assert_eq!(
-            click(coop, &how(State::Idle, there(true, true)), "Usar"),
-            Some(Ask::Use)
-        );
-        let mut used = how(State::Idle, there(true, true));
-        used.in_use = true;
-        assert_eq!(click(coop, &used, "En uso"), None);
+        let mut here = how(State::Idle, there(true, true));
+        assert_eq!(click(coop, &here, "Jugar"), Some(Ask::Play));
+        // Not over a game that runs; and with it, it says so.
+        here.free = false;
+        assert_eq!(click(coop, &here, "Jugar"), None);
+        here.playing = true;
+        assert_eq!(click(coop, &here, "En juego"), None);
+    }
+
+    #[test]
+    fn one_that_may_crash_with_another_says_so() {
+        let seen: Seen = [("kerosene", true), ("menyoo", false), ("vise", true)]
+            .map(|(id, on)| (id, there(on, true).unwrap()))
+            .into();
+        assert_eq!(at_odds(mod_("vise"), &seen), ["Kerosene"]);
+        assert_eq!(at_odds(mod_("kerosene"), &seen), ["VISE"]);
+        // Off, it crashes with none.
+        assert!(at_odds(mod_("menyoo"), &seen).is_empty());
+        let mut with = how(State::Idle, there(true, true));
+        with.at_odds = at_odds(mod_("vise"), &seen);
+        let line = "Encendido a la vez que Kerosene: juntos pueden cerrar el juego. Si pasa, \
+                    apaga uno.";
+        let said = said(mod_("vise"), &with);
+        assert!(said.iter().any(|text| text.contains(line)), "{said:?}");
     }
 
     #[test]
@@ -909,19 +960,6 @@ mod tests {
         said(&mut draw, "Kerosene quitado.");
         said(&mut draw, "Descargar (6 MB)");
         assert!(!mods.exists());
-    }
-
-    #[test]
-    fn the_ones_that_went_off_are_named() {
-        let seen = |on: &[(&'static str, bool)]| -> Seen {
-            on.iter()
-                .map(|(id, on)| (*id, there(*on, true).unwrap()))
-                .collect()
-        };
-        let before = seen(&[("kerosene", true), ("menyoo", false)]);
-        let after = seen(&[("kerosene", false), ("menyoo", false), ("vise", true)]);
-        assert_eq!(went_off(mod_("vise"), &before, &after), ["Kerosene"]);
-        assert!(went_off(mod_("vise"), &after, &after).is_empty());
     }
 
     #[test]

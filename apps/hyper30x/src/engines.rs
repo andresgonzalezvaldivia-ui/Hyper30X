@@ -188,6 +188,14 @@ pub const ENGINES: &[Engine] = &[
     },
 ];
 
+/// The engine of 4PlayersCoop, which only its mod's button starts.
+pub const COOP: &str = "coop";
+
+/// The engines to choose from: all but a mod's own.
+pub fn choices() -> impl Iterator<Item = &'static Engine> {
+    ENGINES.iter().filter(|e| e.id != COOP)
+}
+
 /// Engines whose id changed: a config that names the old one gets the new.
 const RENAMED: &[(&str, &str)] = &[("victory-nvidia", "darner")];
 
@@ -220,7 +228,9 @@ pub fn default_for(vendor: Option<u32>) -> &'static Engine {
 
 /// The engine `id` names, else Hyper for the PC's card.
 pub fn chosen(id: Option<&str>, vendor: Option<u32>) -> &'static Engine {
-    id.and_then(by_id).unwrap_or_else(|| default_for(vendor))
+    id.and_then(by_id)
+        .filter(|engine| engine.id != COOP)
+        .unwrap_or_else(|| default_for(vendor))
 }
 
 /// Whether `engine` is made for the PC's card (an unknown one counts as AMD,
@@ -255,7 +265,16 @@ pub fn program(engine: &Engine) -> Option<PathBuf> {
 
 /// Whether `engine` is here: Hyper always, the others when bundled.
 pub fn installed(engine: &Engine) -> bool {
-    engine.builtin || program(engine).is_some_and(|p| p.is_file())
+    engine.builtin || program(engine).is_some_and(|p| runs(&p))
+}
+
+/// Whether `path` is a program Windows can start: it is there, and begins as
+/// one does (an empty file, or a page saved with its name, does not).
+fn runs(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; 2];
+    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut start).is_ok())
+        && start == *b"MZ"
 }
 
 /// What a start on an engine of another author is asked for.
@@ -298,7 +317,7 @@ pub struct Start {
 /// The start of `engine` (one of another author) for what is `wanted`;
 /// `None` for Hyper or when it is not bundled.
 pub fn start(engine: &Engine, wanted: &Wanted) -> Option<Start> {
-    let program = program(engine).filter(|p| p.is_file())?;
+    let program = program(engine).filter(|p| runs(p))?;
     let dir = program.parent()?.to_path_buf();
     Some(start_at(engine, wanted, program, dir))
 }
@@ -843,7 +862,7 @@ fn coop(
 
 /// Whether `engine` is larp or was born of it.
 fn of_larp(engine: &Engine) -> bool {
-    engine.mods || engine.id == "coop"
+    engine.mods || engine.id == COOP
 }
 
 /// Leaves all as `engine` expects it before `start` runs: Microsoft's
@@ -852,7 +871,7 @@ fn of_larp(engine: &Engine) -> bool {
 /// and only for larp's family, which asks for it. 4PlayersCoop's note of how
 /// its last start went goes, as its own script does.
 pub fn ready(engine: &Engine, start: &Start, w: &Wanted) -> std::io::Result<()> {
-    if engine.id == "coop" {
+    if engine.id == COOP {
         let _ = std::fs::remove_file(start.dir.join(r"runtime\shvi\probe_status.txt"));
     }
     let (kit, beside) = (kits(w.data_dir).join(DIRECT3D), start.dir.join(DIRECT3D));
@@ -912,6 +931,29 @@ mod tests {
         assert_eq!(chosen(Some("otro"), Some(NVIDIA)).id, "hyper-nvidia");
         assert!(suits(by_id("victory-amd").unwrap(), Some(AMD)));
         assert!(!suits(by_id("belobug").unwrap(), Some(NVIDIA)));
+    }
+
+    #[test]
+    fn a_mods_engine_is_not_one_to_choose() {
+        assert!(choices().all(|e| e.id != "coop"));
+        assert_eq!(choices().count(), ENGINES.len() - 1);
+        // A config of the version that let it be chosen.
+        assert_eq!(chosen(Some("coop"), Some(AMD)).id, "hyper-amd");
+        assert_eq!(chosen(Some("coop"), Some(NVIDIA)).id, "hyper-nvidia");
+        assert!(by_id("coop").is_some());
+    }
+
+    #[test]
+    fn a_program_windows_cannot_run_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("larp.exe");
+        assert!(!runs(&file));
+        // Cut off as it was copied, or another thing with its name.
+        std::fs::write(&file, b"").unwrap();
+        assert!(!runs(&file));
+        std::fs::write(&file, b"<html>no</html>").unwrap();
+        assert!(!runs(&file));
+        assert!(runs(&std::env::current_exe().unwrap()));
     }
 
     #[test]

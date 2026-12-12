@@ -30,7 +30,7 @@ pub struct Extra {
     pub about: &'static str,
     /// The cards it is for.
     cards: Cards,
-    /// The engine it is, if it is one: the Motor page starts it.
+    /// The engine it is, if it is one: its own button starts it.
     pub engine: Option<&'static str>,
     pub sources: &'static [Source],
     /// What is changed in its files as they are put in.
@@ -38,7 +38,8 @@ pub struct Extra {
     /// The programs that load by being there: with `.off` after their name
     /// they do not.
     switches: &'static [&'static str],
-    /// The mods it crashes with: turning it on turns them off.
+    /// The mods that hook the same functions of the game as it does: with
+    /// one of them on too, the game may crash.
     pub clashes: &'static [&'static str],
 }
 
@@ -187,7 +188,7 @@ pub const MODS: &[Extra] = &[
         author: "letilav0",
         license: "MIT",
         page: "https://github.com/letilav0/VISE",
-        about: "Cargador de scripts (Luau y .asi) con su propio menú de trucos. Se abre con F4 o Insert. Choca con Kerosene y con Menyoo: al encender uno se apagan los otros.",
+        about: "Cargador de scripts (Luau y .asi) con su propio menú de trucos. Se abre con F4 o Insert.",
         cards: Cards::Any,
         engine: None,
         sources: &[Source {
@@ -211,7 +212,7 @@ pub const MODS: &[Extra] = &[
         author: "vyksav",
         license: "GPL-3.0",
         page: "https://github.com/vyksav/4PlayersCoop",
-        about: "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor (un larp anterior), que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda.",
+        about: "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor (un larp anterior) y se juega con su botón Jugar; su menú se abre con F8 o RB + cruceta a la izquierda.",
         cards: Cards::Nvidia,
         engine: Some("coop"),
         sources: &[Source {
@@ -235,7 +236,7 @@ pub const MODS: &[Extra] = &[
         author: "vyksav",
         license: "GPL-3.0",
         page: "https://github.com/vyksav/4PlayersCoop",
-        about: "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor, que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda. Es la versión de prueba para AMD: a un jugador con una RX 9070 XT se le quedó el PC en negro la primera vez que entró y tuvo que reiniciarlo; la segunda fue bien.",
+        about: "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor y se juega con su botón Jugar; su menú se abre con F8 o RB + cruceta a la izquierda. Es la versión de prueba para AMD: a un jugador con una RX 9070 XT se le quedó el PC en negro la primera vez que entró y tuvo que reiniciarlo; la segunda fue bien.",
         cards: Cards::Amd,
         engine: Some("coop"),
         sources: &[Source {
@@ -608,9 +609,6 @@ pub fn install(extra: &Extra, files: &[PathBuf], base: &Path, spanish: bool) -> 
     }
     after.version = extra.version.to_owned();
     after.write(extra, base)?;
-    if !stays_off {
-        turn_clashes_off(extra, base)?;
-    }
     Ok(())
 }
 
@@ -629,11 +627,8 @@ pub fn remove(extra: &Extra, base: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Turns `extra` on or off. On, the ones it crashes with go off.
+/// Turns `extra` on or off.
 pub fn turn(extra: &Extra, on: bool, base: &Path) -> io::Result<()> {
-    if on {
-        turn_clashes_off(extra, base)?;
-    }
     let Some(list) = List::read(extra, base) else {
         return Ok(());
     };
@@ -648,14 +643,6 @@ pub fn turn(extra: &Extra, on: bool, base: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-fn turn_clashes_off(extra: &Extra, base: &Path) -> io::Result<()> {
-    extra
-        .clashes
-        .iter()
-        .filter_map(|id| by_id(id))
-        .try_for_each(|other| turn(other, false, base))
 }
 
 /// What is to be put in: bytes, and the names they go to.
@@ -1292,19 +1279,19 @@ mod tests {
     }
 
     #[test]
-    fn two_that_crash_together_are_never_on_together() {
-        // Kerosene and VISE hook the same function of the game.
+    fn as_many_as_the_player_wants_are_on_together() {
         let place = Place::with(&["larp-amd"]);
-        let (kerosene, vise) = (by_id("kerosene").unwrap(), by_id("vise").unwrap());
-        place.install("kerosene", KEROSENE).unwrap();
-        place.install("vise", VISE).unwrap();
-        let on = |extra| installed(extra, &place.base()).unwrap().on;
-        assert!(on(vise) && !on(kerosene));
-        turn(kerosene, true, &place.base()).unwrap();
-        assert!(on(kerosene) && !on(vise));
-        // Kerosene and Menyoo do live together.
-        place.install("menyoo", MENYOO).unwrap();
-        assert!(on(by_id("menyoo").unwrap()) && on(kerosene));
+        let mods = [("kerosene", KEROSENE), ("menyoo", MENYOO), ("vise", VISE)];
+        for (id, files) in mods {
+            place.install(id, files).unwrap();
+        }
+        let on = |id: &str| installed(by_id(id).unwrap(), &place.base()).unwrap().on;
+        assert!(mods.iter().all(|(id, _)| on(id)));
+        // Each has its own switch.
+        turn(by_id("menyoo").unwrap(), false, &place.base()).unwrap();
+        assert!(on("kerosene") && !on("menyoo") && on("vise"));
+        turn(by_id("menyoo").unwrap(), true, &place.base()).unwrap();
+        assert!(mods.iter().all(|(id, _)| on(id)));
     }
 
     #[test]

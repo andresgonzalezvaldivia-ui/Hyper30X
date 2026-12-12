@@ -1013,6 +1013,11 @@ impl Launcher {
     /// own with the whole log, or (`hidden`, from Big Picture) without one,
     /// its output in `ultima-partida.log` beside `crashes.log`.
     fn start_game(&mut self, hidden: bool) -> bool {
+        self.start_game_on(self.engine, hidden)
+    }
+
+    /// Starts the game on `engine`, for this play: the one chosen stays.
+    fn start_game_on(&mut self, engine: &'static crate::engines::Engine, hidden: bool) -> bool {
         let Some(exe) = self.exe.clone() else {
             return false;
         };
@@ -1028,10 +1033,10 @@ impl Launcher {
         if self.game.is_some() || (self.unsaved() && !self.save()) {
             return false;
         }
-        if !self.engine.builtin {
-            return self.start_engine(&exe, hidden);
+        if !engine.builtin {
+            return self.start_engine(engine, &exe, hidden);
         }
-        self.game_engine = self.engine;
+        self.game_engine = engine;
         if let Err(e) = self.write_motion_blur() {
             self.tell(
                 i18n::trf(
@@ -1065,7 +1070,7 @@ impl Launcher {
                 self.global = Some(global_input::GlobalInput::start(
                     &self.ctx,
                     &self.consola.pad,
-                    self.engine.own_keys,
+                    engine.own_keys,
                 ));
                 self.session = self.current_title_id().map(PlaySession::new);
                 self.game = Some(child);
@@ -1096,8 +1101,12 @@ impl Launcher {
     /// its own program with its own settings, none of Hyper30X's; in a
     /// console of its own, or (`hidden`) without one, its output in
     /// `ultima-partida.log` in its folder of saves.
-    fn start_engine(&mut self, exe: &Path, hidden: bool) -> bool {
-        let engine = self.engine;
+    fn start_engine(
+        &mut self,
+        engine: &'static crate::engines::Engine,
+        exe: &Path,
+        hidden: bool,
+    ) -> bool {
         if let Some(kit) = crate::engines::lacks(engine, &self.data_dir) {
             self.tell(
                 i18n::trf(
@@ -1134,13 +1143,16 @@ impl Launcher {
             data_dir: &self.data_dir,
         };
         let Some(start) = crate::engines::start(engine, &wanted) else {
+            let there = crate::engines::program(engine).is_some_and(|p| p.is_file());
+            let why = i18n::tr(if there {
+                "su archivo está vacío o dañado; vuelve a instalarlo"
+            } else {
+                "No incluido en esta copia"
+            });
             self.tell(
                 i18n::trf(
                     "No pude arrancar el motor {name}: {e}",
-                    &[
-                        ("name", &engine.name),
-                        ("e", &i18n::tr("No incluido en esta copia")),
-                    ],
+                    &[("name", &engine.name), ("e", &why)],
                 ),
                 true,
             );
@@ -2654,7 +2666,7 @@ impl Launcher {
     /// The Motor page: the engines, the one in use, the one for this card,
     /// and the button to change.
     fn engines_page(&mut self, ui: &mut egui::Ui) {
-        use crate::engines::{self, ENGINES};
+        use crate::engines;
         theme::header(
             ui,
             "Motor",
@@ -2664,7 +2676,7 @@ impl Launcher {
         let vendor = self.gpu.as_ref().map(|g| g.vendor);
         let mut picked = None;
         theme::section(ui, "Motores", |ui| {
-            for (i, engine) in ENGINES.iter().enumerate() {
+            for (i, engine) in engines::choices().enumerate() {
                 let installed = engines::installed(engine);
                 let suits = engines::suits(engine, vendor);
                 let in_use = std::ptr::eq(engine, self.engine);
@@ -2675,15 +2687,7 @@ impl Launcher {
                     i18n::tr(engine.about)
                 );
                 let note = if !installed {
-                    let on_mods = crate::extras::MODS
-                        .iter()
-                        .any(|m| m.engine == Some(engine.id));
-                    let text = if on_mods {
-                        "Se descarga en la pestaña Mods"
-                    } else {
-                        "No incluido en esta copia"
-                    };
-                    Some(i18n::tr(text).to_owned())
+                    Some(i18n::tr("No incluido en esta copia").to_owned())
                 } else {
                     engines::lacks(engine, &self.data_dir).map(|kit| {
                         i18n::trf(

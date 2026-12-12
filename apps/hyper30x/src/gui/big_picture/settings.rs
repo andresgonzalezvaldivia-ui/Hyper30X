@@ -621,8 +621,7 @@ impl Launcher {
             Item::Desktop => self.set_mode(super::super::Mode::Desktop, ctx),
             Item::Engine => {
                 let vendor = self.gpu.as_ref().map(|g| g.vendor);
-                let usable: Vec<&'static crate::engines::Engine> = crate::engines::ENGINES
-                    .iter()
+                let usable: Vec<&'static crate::engines::Engine> = crate::engines::choices()
                     .filter(|e| e.builtin || crate::engines::installed(e))
                     .filter(|e| crate::engines::suits(e, vendor) || e.builtin)
                     .collect();

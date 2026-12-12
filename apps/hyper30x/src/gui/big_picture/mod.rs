@@ -887,6 +887,11 @@ impl Launcher {
 
     /// JUGAR from Big Picture: the game without its console.
     fn play_big(&mut self) {
+        self.play_big_on(self.engine);
+    }
+
+    /// The same on `engine`, for this play.
+    pub(super) fn play_big_on(&mut self, engine: &'static crate::engines::Engine) {
         if self.game.is_some() || self.preparing_any() {
             return;
         }
@@ -894,7 +899,7 @@ impl Launcher {
             self.pick();
             return;
         }
-        if self.start_game(true) {
+        if self.start_game_on(engine, true) {
             self.big.frame_sound = Some(Sound::Play);
             self.big.screen = Screen::Launching;
             self.big.launch = Some(Launch {
