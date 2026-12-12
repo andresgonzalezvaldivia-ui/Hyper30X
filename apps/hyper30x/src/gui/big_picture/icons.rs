@@ -28,6 +28,8 @@ pub enum Icon {
     Bell,
     Check,
     Speaker,
+    /// A piece of a puzzle.
+    Piece,
 }
 
 /// Draws `icon` in `rect` (its largest square, centred), in `color`.
@@ -212,6 +214,26 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 (0.1, 0.24),
             ]);
             line(&[(0.1, 0.44), (0.9, 0.44)]);
+        }
+        Icon::Piece => {
+            line(&[
+                (0.14, 0.34),
+                (0.36, 0.34),
+                (0.33, 0.22),
+                (0.42, 0.13),
+                (0.52, 0.13),
+                (0.61, 0.22),
+                (0.58, 0.34),
+                (0.78, 0.34),
+                (0.78, 0.52),
+                (0.88, 0.5),
+                (0.93, 0.6),
+                (0.88, 0.7),
+                (0.78, 0.68),
+                (0.78, 0.88),
+                (0.14, 0.88),
+                (0.14, 0.34),
+            ]);
         }
         Icon::Clock => {
             p.circle_stroke(at(0.5, 0.5), side * 0.36, stroke);

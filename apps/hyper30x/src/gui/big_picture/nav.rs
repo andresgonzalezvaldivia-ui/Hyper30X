@@ -20,7 +20,7 @@ pub struct HomeFocus {
     pub card: usize,
 }
 
-/// How many things each home row has: the top bar (the profile and five
+/// How many things each home row has: the top bar (the profile and the
 /// round buttons), the games (10 at most), the cards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HomeCounts {

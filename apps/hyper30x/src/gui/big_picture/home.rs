@@ -2,8 +2,8 @@
 //!
 //! - The chosen game's own 1920x1080 picture fills the screen. Two flat
 //!   dark layers lower down keep the text readable.
-//! - The top bar holds the profile (picture, name, points), five round
-//!   buttons (Mis juegos, Logros, Capturas, Buscar, Ajustes), the
+//! - The top bar holds the profile (picture, name, points), the round
+//!   buttons (Mis juegos, Logros, Capturas, Mods, Buscar, Ajustes), the
 //!   controller, its battery and the time.
 //! - Below, the row of games: the last played big, with its name, and the
 //!   others small, each its own logo. Then four wide cards.
@@ -29,10 +29,11 @@ use crate::title::XboxTitle;
 /// The games the row shows, the last played first.
 const ROW_GAMES: usize = 10;
 /// The round buttons after the profile, and the page each opens.
-const BUTTONS: [(Icon, Screen); 5] = [
+pub(super) const BUTTONS: [(Icon, Screen); 6] = [
     (Icon::Books, Screen::Games),
     (Icon::Trophy, Screen::Achievements),
     (Icon::Camera, Screen::Captures),
+    (Icon::Piece, Screen::Mods),
     (Icon::Search, Screen::Search),
     (Icon::Gear, Screen::Settings),
 ];
@@ -330,7 +331,7 @@ impl Launcher {
         );
         let radius = 0.027 * h;
         for (i, &(icon, _)) in BUTTONS.iter().enumerate() {
-            let center = Pos2::new(rect.center().x + (i as f32 - 2.0) * 0.0456 * w, cy);
+            let center = Pos2::new(rect.center().x + (i as f32 - (BUTTONS.len() - 1) as f32 / 2.0) * 0.0456 * w, cy);
             let spot = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
             if self.home_spot(ui, spot, (Zone::Top, i + 1), quiet) {
                 chosen = Some(self.big.home);

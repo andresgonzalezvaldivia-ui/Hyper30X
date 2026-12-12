@@ -1055,6 +1055,15 @@ const PAIRS: &[(&str, &str)] = &[
     ),
     // The Mods page and the components.
     ("Mods", "Mods"),
+    ("Descargar", "Download"),
+    ("Encender", "Turn on"),
+    ("Apagar", "Turn off"),
+    ("Encendido", "On"),
+    ("Apagado", "Off"),
+    ("Actualizar", "Update"),
+    ("Pestaña", "Tab"),
+    ("¿Quitar {name}?", "Remove {name}?"),
+    ("Lo que hayas cambiado en sus ajustes se queda.", "What you changed in its settings stays."),
     (
         "Los hacen otros autores. Al pulsar Descargar se bajan de la página de su autor y se instalan solos en su sitio.",
         "Made by other authors. Press Download and they come from their author's page and install themselves where they go.",

@@ -162,7 +162,7 @@ fn why(error: &Error) -> String {
 }
 
 /// `bytes` in whole megabytes, as a download is told.
-fn megabytes(bytes: u64) -> String {
+pub(super) fn megabytes(bytes: u64) -> String {
     format!("{} MB", ((bytes + 500_000) / 1_000_000).max(1))
 }
 
