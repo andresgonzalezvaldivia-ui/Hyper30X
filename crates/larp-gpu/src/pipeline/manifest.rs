@@ -51,7 +51,7 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input, logging, stall and crash diagnostics,
 /// and this switch itself.
-const RUNTIME_ONLY: [&str; 35] = [
+const RUNTIME_ONLY: [&str; 40] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -102,6 +102,13 @@ const RUNTIME_ONLY: [&str; 35] = [
     "LARP_TRAINER",
     "LARP_CORES",
     "LARP_AUDIO_ASYNC",
+    // Nor how the title's work is sent to the card and reported on, its
+    // frame-rate cap (a field of its settings) and the pad's triggers.
+    "LARP_D3D12_DRED",
+    "LARP_OPT_FEED_UNLOCKED",
+    "LARP_OPT_SEND_GROUPS",
+    "LARP_FRAME_RATE",
+    "LARP_DS_TRIGGERS",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];
@@ -802,6 +809,11 @@ mod tests {
             ("LARP_STACKS", "10,60"),
             ("LARP_STACKS_AT_KILL", "1"),
             ("LARP_TITLE_WATCHDOG", "0"),
+            ("LARP_D3D12_DRED", "1"),
+            ("LARP_OPT_FEED_UNLOCKED", "0"),
+            ("LARP_OPT_SEND_GROUPS", "0"),
+            ("LARP_FRAME_RATE", "120"),
+            ("LARP_DS_TRIGGERS", "0"),
         ] {
             assert_eq!(with(Some((key, value))), base, "{key}={value} changed the identity");
         }

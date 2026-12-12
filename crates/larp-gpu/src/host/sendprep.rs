@@ -290,6 +290,15 @@ fn reaches_min_weight(hosts: &[Vec<&super::HostList>]) -> bool {
     false
 }
 
+/// Whether large submissions are split, given `LARP_OPT_SEND_GROUPS`: unless
+/// it says an off word.
+fn groups_on(value: Option<&std::ffi::OsStr>) -> bool {
+    !value.is_some_and(|v| {
+        let v = v.to_string_lossy();
+        ["0", "off", "false", "no"].iter().any(|off| v.trim().eq_ignore_ascii_case(off))
+    })
+}
+
 /// Splits `lists` into safe closed groups when worthwhile and sends each group
 /// atomically under a single `host.submitted` lock hold via `execute_late_locked`.
 pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) {
@@ -297,8 +306,10 @@ pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) {
 }
 
 fn execute_locked(host: &super::Host, submitted: &mut [u64; 2], lists: &[This], queue: usize) -> usize {
+    static GROUPS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let split = *GROUPS.get_or_init(|| groups_on(std::env::var_os("LARP_OPT_SEND_GROUPS").as_deref()));
     let n = lists.len();
-    if n < 2 || (1..n).any(|i| !lists[i].is_null() && lists[..i].contains(&lists[i])) {
+    if !split || n < 2 || (1..n).any(|i| !lists[i].is_null() && lists[..i].contains(&lists[i])) {
         let (taken, order) = crate::list::detach(lists);
         return host.execute_late_locked(submitted, taken, order, queue, [0; 2]);
     }
@@ -324,7 +335,16 @@ fn execute_locked(host: &super::Host, submitted: &mut [u64; 2], lists: &[This], 
 
 #[cfg(test)]
 mod tests {
-    use super::{K_COPY, K_REFRESH, Summary, page_align, plan_bounds};
+    use super::{K_COPY, K_REFRESH, Summary, groups_on, page_align, plan_bounds};
+
+    #[test]
+    fn only_an_off_word_sends_whole_submissions() {
+        assert!(groups_on(None));
+        assert!(groups_on(Some("1".as_ref())));
+        for off in ["0", "off", "false", "no", " 0 "] {
+            assert!(!groups_on(Some(off.as_ref())), "{off}");
+        }
+    }
 
     #[test]
     fn splits_independent_heavy_lists_into_groups() {
