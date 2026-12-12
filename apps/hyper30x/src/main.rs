@@ -14,6 +14,8 @@ mod crash;
 mod display;
 mod engine_keys;
 mod engines;
+mod extras;
+mod fetch;
 mod gui;
 mod inspect;
 mod logo;
@@ -33,6 +35,7 @@ mod title;
 mod translate;
 #[cfg(windows)]
 mod warm;
+mod zip;
 
 /// Switchable graphics: the drivers of laptops with an integrated and a
 /// dedicated GPU read these from the executable and run it on the dedicated

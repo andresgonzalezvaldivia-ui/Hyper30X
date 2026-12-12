@@ -44,6 +44,8 @@ pub struct Engine {
     /// Keys it uses itself (virtual-key codes): the launcher does not take
     /// them (the guide's, the capture's) while it runs.
     pub own_keys: &'static [u8],
+    /// It loads the mods in `motores\mods`.
+    pub mods: bool,
 }
 
 /// What larp and vodka use themselves: F5 on foot, F6 the mouse, F7 first
@@ -62,6 +64,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: true,
         program: "",
         own_keys: &[],
+        mods: false,
     },
     Engine {
         id: "hyper-nvidia",
@@ -74,6 +77,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: true,
         program: "",
         own_keys: &[],
+        mods: false,
     },
     Engine {
         id: "larp-amd",
@@ -86,6 +90,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: false,
         program: "larp.exe",
         own_keys: LARP_KEYS,
+        mods: true,
     },
     Engine {
         id: "larp-nvidia",
@@ -98,6 +103,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: false,
         program: "larp.exe",
         own_keys: LARP_KEYS,
+        mods: true,
     },
     Engine {
         id: "minixs",
@@ -112,6 +118,7 @@ pub const ENGINES: &[Engine] = &[
         // F1 and F10 its menu, F3 its panel, F5 on foot, F6 the mouse, F7
         // first person, F8 the car's camera, F12 a screenshot.
         own_keys: &[0x70, 0x72, 0x74, 0x75, 0x76, 0x77, 0x79, 0x7B],
+        mods: true,
     },
     Engine {
         id: "vodka",
@@ -124,6 +131,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: false,
         program: "vodka.exe",
         own_keys: LARP_KEYS,
+        mods: true,
     },
     Engine {
         id: "belobug",
@@ -136,6 +144,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: false,
         program: "victory.exe",
         own_keys: &[],
+        mods: false,
     },
     Engine {
         id: "victory-amd",
@@ -148,6 +157,7 @@ pub const ENGINES: &[Engine] = &[
         builtin: false,
         program: "victory.exe",
         own_keys: &[],
+        mods: false,
     },
     Engine {
         id: "darner",
@@ -161,6 +171,20 @@ pub const ENGINES: &[Engine] = &[
         program: "darner.exe",
         // Its menu.
         own_keys: &[0x70],
+        mods: false,
+    },
+    Engine {
+        id: "coop",
+        name: "4PlayersCoop",
+        author: "vyksav",
+        version: "v1",
+        cards: Cards::Any,
+        about: "El motor del mod 4PlayersCoop (un larp anterior): hasta 4 jugadores en la misma pantalla, cada uno con su mando. F8 abre su menú en el juego.",
+        source: "https://github.com/vyksav/4PlayersCoop",
+        builtin: false,
+        program: "larp-coop.exe",
+        own_keys: LARP_KEYS,
+        mods: false,
     },
 ];
 
@@ -288,7 +312,8 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
         "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
         "minixs" => minixs(wanted, &cache, &data),
-        "vodka" => vodka(wanted, &cache, &data),
+        "vodka" => vodka(wanted, &cache, &data, &dir),
+        "coop" => coop(wanted, &cache, &data, &dir),
         _ => darner(wanted, &data),
     };
     if let Some((name, path)) = engine_keys::file(engine.id, &data) {
@@ -680,11 +705,21 @@ fn darner(w: &Wanted, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
 }
 
 /// Where the files of the cards' and Windows' makers go once the player
-/// downloads them (`D3D12`, `fsr`, `dlss`, `streamline`): no copy of
-/// Hyper30X brings them.
+/// downloads them (`crate::extras::KITS`): no copy of Hyper30X brings them.
 pub fn kits(data_dir: &Path) -> PathBuf {
     data_dir.join("componentes")
 }
+
+/// The kit `engine` cannot start without, if it is not in `data_dir`:
+/// vodka makes its device with Microsoft's Direct3D 12 Agility alone.
+pub fn lacks(engine: &Engine, data_dir: &Path) -> Option<&'static crate::extras::Extra> {
+    let here = kits(data_dir).join(DIRECT3D).is_file();
+    (engine.id == "vodka" && !here).then(|| crate::extras::by_id("d3d12"))?
+}
+
+/// Microsoft's Direct3D 12 Agility: its place in the kits, and beside a
+/// program that asks for it.
+const DIRECT3D: &str = r"D3D12\D3D12Core.dll";
 
 /// What every engine of larp's family reads (its `LARP_*` switches; a fork
 /// leaves the ones it does not know alone).
@@ -715,6 +750,8 @@ fn larp_family(w: &Wanted, cache: &Path, data: &Path) -> Vec<(String, String)> {
         ("LARP_FSR_PATH", "fsr", "amd_fidelityfx_loader_dx12.dll"),
         ("LARP_DLSS_PATH", "dlss", "nvngx_dlss.dll"),
         ("LARP_STREAMLINE_DIR", "streamline", "sl.interposer.dll"),
+        ("LARP_XESS_PATH", "xess", "libxess.dll"),
+        ("LARP_SDL_PATH", "sdl3", "SDL3.dll"),
     ] {
         let folder = kits.join(folder);
         if folder.join(file).is_file() {
@@ -758,12 +795,76 @@ fn minixs(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String,
 }
 
 /// vodka 0.6.3: larp's command, with its own switch for ray tracing (`off`:
-/// the rays hit nothing).
-fn vodka(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+/// the rays hit nothing), and the folder of the mods, which larp and MiniXS
+/// find by themselves.
+fn vodka(
+    w: &Wanted,
+    cache: &Path,
+    data: &Path,
+    dir: &Path,
+) -> (Vec<OsString>, Vec<(String, String)>) {
     let (args, mut env) = larp(w, cache, data);
     let rays = if w.ray_tracing { "hardware" } else { "off" };
     env.push(("LARP_RT".into(), rays.into()));
+    let mods = dir.parent().unwrap_or(dir).join("mods");
+    env.push(("LARP_MODS_DIR".into(), path_string(&mods)));
     (args, env)
+}
+
+/// The engine of 4PlayersCoop (the Mods page downloads it): larp's command,
+/// with what its `launch-coop.ps1` sets. Its build for AMD cards has its
+/// shaders beside it, and what `amd-options.ps1` sets by itself.
+fn coop(
+    w: &Wanted,
+    cache: &Path,
+    data: &Path,
+    dir: &Path,
+) -> (Vec<OsString>, Vec<(String, String)>) {
+    let (args, mut env) = larp(w, cache, data);
+    env.extend(pairs(&[
+        ("LARP_DS_TRIGGERS", "1"),
+        ("LARP_PROMPTS", "auto"),
+        ("LARP_NO_MODS", "1"),
+        ("LARP_CONTROLS", "pad"),
+        ("VICTORY_SCRIPTHOOK", "1"),
+    ]));
+    let runtime = dir.join("runtime");
+    env.push(("VICTORY_SCRIPTHOOK_DIR".into(), path_string(&runtime)));
+    let shaders = dir.join("shader-replace-coop-amd");
+    if shaders.is_dir() {
+        env.push(("LARP_SHADER_REPLACE".into(), path_string(&shaders)));
+        env.extend(pairs(&[
+            ("LARP_FSR_FG_PROXY", "1"),
+            ("LARP_D3D12_DRED", "1"),
+        ]));
+    }
+    (args, env)
+}
+
+/// Whether `engine` is larp or was born of it.
+fn of_larp(engine: &Engine) -> bool {
+    engine.mods || engine.id == "coop"
+}
+
+/// Leaves all as `engine` expects it before `start` runs: Microsoft's
+/// Direct3D 12 Agility, once the player has downloaded it, beside the
+/// program (`D3D12\D3D12Core.dll`), the only place Windows takes it from
+/// and only for larp's family, which asks for it. 4PlayersCoop's note of how
+/// its last start went goes, as its own script does.
+pub fn ready(engine: &Engine, start: &Start, w: &Wanted) -> std::io::Result<()> {
+    if engine.id == "coop" {
+        let _ = std::fs::remove_file(start.dir.join(r"runtime\shvi\probe_status.txt"));
+    }
+    let (kit, beside) = (kits(w.data_dir).join(DIRECT3D), start.dir.join(DIRECT3D));
+    if !of_larp(engine) || !kit.is_file() {
+        return Ok(());
+    }
+    let ours = std::fs::read(&kit)?;
+    if std::fs::read(&beside).is_ok_and(|there| there == ours) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(start.dir.join("D3D12"))?;
+    std::fs::write(&beside, ours)
 }
 
 #[cfg(test)]
@@ -1122,7 +1223,13 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let w = wanted(Path::new(EXE), data.path());
         let start = start_of("larp-amd", &w, Path::new("."));
-        for name in ["LARP_FSR_PATH", "LARP_DLSS_PATH", "LARP_STREAMLINE_DIR"] {
+        for name in [
+            "LARP_FSR_PATH",
+            "LARP_DLSS_PATH",
+            "LARP_STREAMLINE_DIR",
+            "LARP_XESS_PATH",
+            "LARP_SDL_PATH",
+        ] {
             assert_eq!(value(&start, name), None, "{name}");
         }
         let kits = kits(data.path());
@@ -1130,6 +1237,8 @@ mod tests {
             ("fsr", "amd_fidelityfx_loader_dx12.dll"),
             ("dlss", "nvngx_dlss.dll"),
             ("streamline", "sl.interposer.dll"),
+            ("xess", "libxess.dll"),
+            ("sdl3", "SDL3.dll"),
         ] {
             std::fs::create_dir_all(kits.join(folder)).unwrap();
             std::fs::write(kits.join(folder).join(file), b"").unwrap();
@@ -1140,6 +1249,8 @@ mod tests {
                 ("LARP_FSR_PATH", "fsr"),
                 ("LARP_DLSS_PATH", "dlss"),
                 ("LARP_STREAMLINE_DIR", "streamline"),
+                ("LARP_XESS_PATH", "xess"),
+                ("LARP_SDL_PATH", "sdl3"),
             ] {
                 assert_eq!(
                     value(&start, name),
@@ -1148,6 +1259,97 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_coop_mod_starts_as_its_author_starts_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        let start = start_of("coop", &w, dir.path());
+        assert_eq!(texts(&start)[..3], ["run", EXE, "--execute"]);
+        for (name, want) in [
+            ("VICTORY_SCRIPTHOOK", "1"),
+            ("LARP_NO_MODS", "1"),
+            ("LARP_CONTROLS", "pad"),
+            ("LARP_PROMPTS", "auto"),
+            ("LARP_DS_TRIGGERS", "1"),
+            ("LARP_DATA_DIR", r"D:\Datos\motores\coop"),
+        ] {
+            assert_eq!(value(&start, name), Some(want), "{name}");
+        }
+        let runtime = path_string(&dir.path().join("runtime"));
+        assert_eq!(value(&start, "VICTORY_SCRIPTHOOK_DIR"), Some(&*runtime));
+        assert_eq!(value(&start, "LARP_SHADER_REPLACE"), None);
+        // Its build for AMD cards brings its own shaders.
+        let shaders = dir.path().join("shader-replace-coop-amd");
+        std::fs::create_dir(&shaders).unwrap();
+        let start = start_of("coop", &w, dir.path());
+        assert_eq!(
+            value(&start, "LARP_SHADER_REPLACE"),
+            Some(&*path_string(&shaders))
+        );
+        assert_eq!(value(&start, "LARP_FSR_FG_PROXY"), Some("1"));
+    }
+
+    #[test]
+    fn the_coop_mod_forgets_how_the_last_start_went() {
+        // Its own script deletes it: the mod reads it.
+        let dir = tempfile::tempdir().unwrap();
+        let w = wanted(Path::new(EXE), dir.path());
+        let start = start_of("coop", &w, &dir.path().join("coop"));
+        let status = start.dir.join(r"runtime\shvi\probe_status.txt");
+        std::fs::create_dir_all(status.parent().unwrap()).unwrap();
+        std::fs::write(&status, "ready").unwrap();
+        ready(by_id("coop").unwrap(), &start, &w).unwrap();
+        assert!(!status.exists());
+    }
+
+    #[test]
+    fn vodka_lacks_microsofts_direct3d_until_it_is_downloaded() {
+        let data = tempfile::tempdir().unwrap();
+        let of = |id: &str| lacks(by_id(id).unwrap(), data.path()).map(|kit| kit.id);
+        assert_eq!(of("vodka"), Some("d3d12"));
+        for id in ["larp-amd", "larp-nvidia", "minixs", "darner", "hyper-amd"] {
+            assert_eq!(of(id), None, "{id}");
+        }
+        let kit = kits(data.path()).join("D3D12");
+        std::fs::create_dir_all(&kit).unwrap();
+        std::fs::write(kit.join("D3D12Core.dll"), b"agility").unwrap();
+        assert_eq!(of("vodka"), None);
+    }
+
+    #[test]
+    fn vodka_is_told_where_the_mods_are() {
+        // larp and MiniXS look in `..\\mods` by themselves; vodka does not.
+        let w = wanted(Path::new(EXE), Path::new(DATA));
+        let start = start_of("vodka", &w, Path::new(r"D:\H\motores\vodka"));
+        assert_eq!(value(&start, "LARP_MODS_DIR"), Some(r"D:\H\motores\mods"));
+    }
+
+    #[test]
+    fn the_players_direct3d_goes_beside_the_program_that_starts() {
+        // Windows only looks for it there.
+        let dir = tempfile::tempdir().unwrap();
+        let (vodka, belobug) = (by_id("vodka").unwrap(), by_id("belobug").unwrap());
+        let w = wanted(Path::new(EXE), dir.path());
+        let start = start_of("vodka", &w, &dir.path().join("motores").join("vodka"));
+        let beside = start.dir.join("D3D12").join("D3D12Core.dll");
+        // None downloaded: nothing to put, and nothing is wrong.
+        ready(vodka, &start, &w).unwrap();
+        assert!(!beside.exists());
+        let kit = kits(dir.path()).join("D3D12");
+        std::fs::create_dir_all(&kit).unwrap();
+        std::fs::write(kit.join("D3D12Core.dll"), b"agility").unwrap();
+        ready(vodka, &start, &w).unwrap();
+        assert_eq!(std::fs::read(&beside).unwrap(), b"agility");
+        // A newer one takes its place.
+        std::fs::write(kit.join("D3D12Core.dll"), b"agility 2").unwrap();
+        ready(vodka, &start, &w).unwrap();
+        assert_eq!(std::fs::read(&beside).unwrap(), b"agility 2");
+        // The engines of VIctory's line do not ask for it.
+        let start = start_of("belobug", &w, &dir.path().join("motores").join("belobug"));
+        ready(belobug, &start, &w).unwrap();
+        assert!(!start.dir.join("D3D12").exists());
     }
 
     #[test]

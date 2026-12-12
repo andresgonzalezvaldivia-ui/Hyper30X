@@ -358,6 +358,16 @@ pub fn secondary(text: &str) -> egui::Button<'static> {
         .min_size(vec2(0.0, 30.0))
 }
 
+/// How much of something is done (0 to 1), as a bar.
+pub fn progress(ui: &mut egui::Ui, done: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(110.0, 6.0), Sense::hover());
+    let mut filled = rect;
+    filled.set_width(rect.width() * done.clamp(0.0, 1.0));
+    let round = CornerRadius::same(3);
+    ui.painter().rect_filled(rect, round, RAISED);
+    ui.painter().rect_filled(filled, round, ACCENT);
+}
+
 /// A line with a coloured dot before it.
 pub fn status(ui: &mut egui::Ui, color: Color32, text: &str) {
     ui.horizontal(|ui| {

@@ -1031,6 +1031,152 @@ const PAIRS: &[(&str, &str)] = &[
         "No pude leer consola.toml (¿lo tiene abierto otro programa?): no lo cambio hasta que abras Hyper30X otra vez.",
         "I couldn't read consola.toml (is another program holding it?): I won't change it until you open Hyper30X again.",
     ),
+    (
+        "El motor del mod 4PlayersCoop (un larp anterior): hasta 4 jugadores en la misma pantalla, cada uno con su mando. F8 abre su menú en el juego.",
+        "The engine of the 4PlayersCoop mod (an earlier larp): up to 4 players on the same screen, each with their controller. F8 opens its menu in the game.",
+    ),
+    (
+        "Se descarga en la pestaña Mods",
+        "Downloaded on the Mods tab",
+    ),
+    (
+        "Le falta {kit}: descárgalo abajo, en Componentes",
+        "It lacks {kit}: download it below, in Components",
+    ),
+    (
+        "{name} necesita {kit}: descárgalo en Motor, en Componentes.",
+        "{name} needs {kit}: download it on the Engine page, in Components.",
+    ),
+    (
+        "Se está instalando un mod: prueba en unos segundos.",
+        "A mod is being installed: try again in a few seconds.",
+    ),
+    // The Mods page and the components.
+    ("Mods", "Mods"),
+    (
+        "Los hacen otros autores. Al pulsar Descargar se bajan de la página de su autor y se instalan solos en su sitio.",
+        "Made by other authors. Press Download and they come from their author's page and install themselves where they go.",
+    ),
+    ("Con el motor elegido", "With the engine chosen"),
+    (
+        "{name} carga los mods encendidos al jugar",
+        "{name} loads the mods that are on when you play",
+    ),
+    ("{name} no carga mods", "{name} does not load mods"),
+    (
+        "Esta copia de Hyper30X no trae ninguno que los cargue.",
+        "This copy of Hyper30X has none that loads them.",
+    ),
+    (
+        "Elige en Motor uno que sí: {list}.",
+        "Choose one that does on the Engine page: {list}.",
+    ),
+    ("El juego está en marcha", "The game is running"),
+    (
+        "Puedes descargar mods; para encenderlos o quitarlos, ciérralo antes.",
+        "You can download mods; to turn them on or remove them, close it first.",
+    ),
+    ("Los tuyos", "Your own"),
+    ("Carpeta de mods", "Mods folder"),
+    (
+        "Los motores que cargan mods abren también los .asi y .dll que pongas aquí. Hyper30X no los toca.",
+        "The engines that load mods also open the .asi and .dll files you put here. Hyper30X does not touch them.",
+    ),
+    ("Componentes", "Components"),
+    (
+        "Los hacen AMD, NVIDIA, Intel y Microsoft, que no dejan repartirlos con otro programa: se bajan de su página oficial, cada uno con su licencia. Los usan larp, MiniXS y vodka.",
+        "Made by AMD, NVIDIA, Intel and Microsoft, who do not let others give them away: they come from their official page, each with its licence. larp, MiniXS and vodka use them.",
+    ),
+    ("Descargar ({size})", "Download ({size})"),
+    ("Actualizar ({size})", "Update ({size})"),
+    ("Su página", "Its page"),
+    ("En cola", "In the queue"),
+    ("Instalando", "Installing"),
+    ("Instalado", "Installed"),
+    (
+        "Se instala al cerrar el juego",
+        "Installs when the game is closed",
+    ),
+    ("Tienes la versión {v}.", "You have version {v}."),
+    ("Solo uso personal", "Personal use only"),
+    ("{name} ya está instalado.", "{name} is installed."),
+    ("{name} encendido.", "{name} is on."),
+    ("{name} apagado.", "{name} is off."),
+    ("{name} quitado.", "{name} removed."),
+    (
+        "Queda apagado, porque juntos se cuelgan: {list}.",
+        "Turned off, because they crash together: {list}.",
+    ),
+    (
+        "Descarga de {name} cancelada.",
+        "Download of {name} cancelled.",
+    ),
+    (
+        "No pude instalar {name}: {why}.",
+        "I couldn't install {name}: {why}.",
+    ),
+    (
+        "No pude cambiar {name}: {e}",
+        "I couldn't change {name}: {e}",
+    ),
+    (
+        "no pude conectar con su página; mira tu conexión (error {code})",
+        "I couldn't reach its page; check your connection (error {code})",
+    ),
+    ("su página respondió {code}", "its page answered {code}"),
+    (
+        "lo que llegó no es el archivo que conozco, y no lo instalo",
+        "what came is not the file I know, so I don't install it",
+    ),
+    ("descarga cancelada", "download cancelled"),
+    (
+        "el archivo está dañado ({name}), y no lo instalo",
+        "the file is damaged ({name}), so I don't install it",
+    ),
+    (
+        "Menú para el modo historia, en español: personaje y ropa, coches, armas, policía, clima y teletransporte. Se abre con F4 o con RB + cruceta a la izquierda.",
+        "A menu for story mode: character and clothes, cars, weapons, police, weather and teleport. Opens with F4 or RB + D-pad left.",
+    ),
+    (
+        "Menú de trucos con creador de escenas, scripts y cooperativo por internet con otros que lo tengan. Se abre con Supr o con RB + cruceta abajo (su tecla, F7, la usan los motores).",
+        "A trainer menu with a scene maker, scripts and online co-op with others who have it. Opens with Delete or RB + D-pad down (its own key, F7, belongs to the engines).",
+    ),
+    (
+        "Cargador de scripts (Luau y .asi) con su propio menú de trucos. Se abre con F4 o Insert. Choca con Kerosene y con Menyoo: al encender uno se apagan los otros.",
+        "A script loader (Luau and .asi) with its own trainer menu. Opens with F4 or Insert. It clashes with Kerosene and Menyoo: turning one on turns the others off.",
+    ),
+    (
+        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor (un larp anterior), que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda.",
+        "Up to 4 players on the same screen, each with their controller. It brings its own engine (an earlier larp), chosen on the Engine page; its menu opens with F8 or RB + D-pad left.",
+    ),
+    (
+        "Hasta 4 jugadores en la misma pantalla, cada uno con su mando. Trae su propio motor, que se elige en Motor; su menú se abre con F8 o RB + cruceta a la izquierda. Es la versión de prueba para AMD: a un jugador con una RX 9070 XT se le quedó el PC en negro la primera vez que entró y tuvo que reiniciarlo; la segunda fue bien.",
+        "Up to 4 players on the same screen, each with their controller. It brings its own engine, chosen on the Engine page; its menu opens with F8 or RB + D-pad left. This is the test version for AMD: one player with an RX 9070 XT got a black screen the first time they went in and had to restart the PC; the second time went well.",
+    ),
+    (
+        "El escalado, los cuadros generados y la reconstrucción de rayos de NVIDIA. Solo para GeForce RTX.",
+        "NVIDIA's upscaling, generated frames and ray reconstruction. GeForce RTX only.",
+    ),
+    (
+        "El escalado y los cuadros generados de AMD: dibuja el juego más pequeño y lo amplía, para ganar FPS. Vale para cualquier tarjeta.",
+        "AMD's upscaling and generated frames: it draws the game smaller and enlarges it, for more FPS. Works on any card.",
+    ),
+    (
+        "El Direct3D 12 más nuevo, con el que sus autores prueban larp, MiniXS y vodka. vodka no arranca sin él.",
+        "The newest Direct3D 12, the one larp, MiniXS and vodka are tried with by their authors. vodka does not start without it.",
+    ),
+    (
+        "Reflex y los cuadros generados de DLSS en MiniXS y vodka, con menos retraso. Solo para GeForce RTX 40 o más nueva.",
+        "Reflex and DLSS's generated frames in MiniXS and vodka, with less delay. GeForce RTX 40 or newer only.",
+    ),
+    (
+        "El escalado y los cuadros generados de Intel, que también van en AMD. Los usan MiniXS y vodka.",
+        "Intel's upscaling and generated frames, which also work on AMD. MiniXS and vodka use them.",
+    ),
+    (
+        "Para jugar con mandos de PlayStation y de Switch en larp, MiniXS y vodka.",
+        "To play with PlayStation and Switch controllers in larp, MiniXS and vodka.",
+    ),
     ("Jugador", "Player"),
 ];
 
@@ -1052,6 +1198,20 @@ mod tests {
     fn every_engine_is_described_in_english_too() {
         for engine in crate::engines::ENGINES {
             assert_ne!(tr_in(Lang::En, engine.about), engine.about, "{}", engine.id);
+        }
+    }
+
+    #[test]
+    fn every_mod_and_component_is_described_in_english_too() {
+        for extra in crate::extras::MODS.iter().chain(crate::extras::KITS) {
+            assert_ne!(tr_in(Lang::En, extra.about), extra.about, "{}", extra.id);
+            let spanish = extra.license.starts_with("Solo");
+            assert_eq!(
+                tr_in(Lang::En, extra.license) != extra.license,
+                spanish,
+                "{}",
+                extra.id
+            );
         }
     }
 

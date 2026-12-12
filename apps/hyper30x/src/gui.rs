@@ -4,7 +4,8 @@
 //! - The desktop window, the default: Jugar (the title, its performance
 //!   profile and options, the screen, the preparation, the PC's state and
 //!   JUGAR in the bar below), Motor (the engine the game runs on:
-//!   `crate::engines`), Teclas (every action's key, GTA V's PC keys by
+//!   `crate::engines`), Mods (other authors' mods, downloaded and put in:
+//!   [`extras_page`]), Teclas (every action's key, GTA V's PC keys by
 //!   default, and the mouse), Config (the language, how the launcher opens,
 //!   the FPS counter, the controller, and where the settings, the cache and
 //!   the saves are) and Versiones (`crate::releases`). The game starts in a
@@ -18,6 +19,7 @@
 //! reads them when it starts.
 
 mod big_picture;
+mod extras_page;
 mod gamepad;
 mod global_input;
 pub mod i18n;
@@ -114,6 +116,7 @@ struct Recommended {
 enum Page {
     Play,
     Engine,
+    Mods,
     Keys,
     Releases,
     Settings,
@@ -267,6 +270,8 @@ struct Launcher {
     ctx: egui::Context,
     /// Big Picture's sounds, on their own thread once it shows.
     sounds: sounds::Sounds,
+    /// The mods and the components, and their downloads.
+    extras: extras_page::Extras,
 }
 
 /// What else `action`'s key works at the same time, by the control of the
@@ -355,11 +360,12 @@ impl Launcher {
         let gpu = hyper30x_gpu::adapter::preferred_gpu();
         let engine =
             crate::engines::chosen(config.engine.as_deref(), gpu.as_ref().map(|g| g.vendor));
-        // `HYPER30X_LAUNCHER_PAGE=motor|teclas|versiones|config`: opens on that
-        // page (for checking the window).
+        // `HYPER30X_LAUNCHER_PAGE=motor|mods|teclas|versiones|config`: opens on
+        // that page (for checking the window).
         let (consola, loaded) = crate::consola::load(&config.data_dir);
         let page = match std::env::var("HYPER30X_LAUNCHER_PAGE").as_deref() {
             Ok("motor") => Page::Engine,
+            Ok("mods") => Page::Mods,
             Ok("teclas") => Page::Keys,
             Ok("versiones") => Page::Releases,
             Ok("config" | "ajustes") => Page::Settings,
@@ -409,6 +415,7 @@ impl Launcher {
             settings_file: config.settings_file().ok(),
             cache_dir: config.cache_dir.clone(),
             data_dir: config.data_dir.clone(),
+            extras: extras_page::Extras::new(&config.data_dir),
             saved: Settings {
                 profile: None,
                 keys: Default::default(),
@@ -1091,6 +1098,20 @@ impl Launcher {
     /// `ultima-partida.log` in its folder of saves.
     fn start_engine(&mut self, exe: &Path, hidden: bool) -> bool {
         let engine = self.engine;
+        if let Some(kit) = crate::engines::lacks(engine, &self.data_dir) {
+            self.tell(
+                i18n::trf(
+                    "{name} necesita {kit}: descárgalo en Motor, en Componentes.",
+                    &[("name", &engine.name), ("kit", &kit.name)],
+                ),
+                true,
+            );
+            return false;
+        }
+        if self.extras.putting() {
+            self.tell("Se está instalando un mod: prueba en unos segundos.", true);
+            return false;
+        }
         let (output, _) = self.effective_output();
         let wanted = crate::engines::Wanted {
             exe,
@@ -1125,6 +1146,16 @@ impl Launcher {
             );
             return false;
         };
+        if let Err(e) = crate::engines::ready(engine, &start, &wanted) {
+            self.tell(
+                i18n::trf(
+                    "No pude arrancar el motor {name}: {e}",
+                    &[("name", &engine.name), ("e", &e)],
+                ),
+                true,
+            );
+            return false;
+        }
         let mut command = Command::new(&start.program);
         command.args(&start.args).current_dir(&start.dir);
         // Only the engine's own switches: none of Hyper30X's, none left over.
@@ -1178,7 +1209,12 @@ impl Launcher {
     }
 
     /// What the clipboard gets when the game ends with `code`.
-    fn crash_report(&self, code: u32) -> String {
+    fn crash_report(&mut self, code: u32) -> String {
+        let mods = if self.game_engine.mods {
+            self.extras.mods_on(&self.data_dir)
+        } else {
+            String::new()
+        };
         let title = match &self.title {
             Some(Ok(t)) => format!("{} (título {:08X})", t.name, t.title_id),
             _ => "?".to_owned(),
@@ -1202,6 +1238,14 @@ impl Launcher {
             (
                 "Motor",
                 format!("{} {} ({})", engine.name, engine.version, engine.author),
+            ),
+            (
+                "Mods",
+                if mods.is_empty() {
+                    "no".to_owned()
+                } else {
+                    mods
+                },
             ),
             ("GPU", gpu),
             ("RAM", gb(self.memory)),
@@ -1438,6 +1482,7 @@ impl eframe::App for Launcher {
         self.poll_elsewhere();
         self.poll_afmf();
         self.poll_closing();
+        self.poll_extras();
         match self.mode {
             Mode::BigPicture => self.big_picture(ctx),
             Mode::Desktop => self.desktop(ctx),
@@ -1494,6 +1539,7 @@ impl Launcher {
                         match self.page {
                             Page::Play => self.play(ui),
                             Page::Engine => self.engines_page(ui),
+                            Page::Mods => self.mods_page(ui),
                             Page::Keys => self.keys(ui),
                             Page::Releases => self.releases(ui),
                             Page::Settings => self.settings(ui),
@@ -1509,7 +1555,9 @@ impl Launcher {
             });
         // A second at the most between looks, for a preparation started or
         // ended outside this window.
-        ctx.request_repaint_after(if self.game.is_some() || self.preparing_any() {
+        ctx.request_repaint_after(if self.extras.busy() {
+            Duration::from_millis(100)
+        } else if self.game.is_some() || self.preparing_any() {
             Duration::from_millis(250)
         } else {
             Duration::from_secs(1)
@@ -1540,6 +1588,7 @@ impl Launcher {
         for (page, name) in [
             (Page::Play, "Jugar"),
             (Page::Engine, "Motor"),
+            (Page::Mods, "Mods"),
             (Page::Keys, "Teclas"),
             (Page::Settings, "Config"),
             (Page::Releases, "Versiones"),
@@ -2591,6 +2640,17 @@ impl Launcher {
         });
     }
 
+    /// The game runs on `engine` from now on.
+    fn use_engine(&mut self, engine: &'static crate::engines::Engine) {
+        self.engine = engine;
+        if self.save() {
+            self.tell(
+                i18n::trf("Motor elegido: {name}.", &[("name", &engine.name)]),
+                false,
+            );
+        }
+    }
+
     /// The Motor page: the engines, the one in use, the one for this card,
     /// and the button to change.
     fn engines_page(&mut self, ui: &mut egui::Ui) {
@@ -2614,8 +2674,26 @@ impl Launcher {
                     engine.version,
                     i18n::tr(engine.about)
                 );
-                if !installed {
-                    detail.push_str(&format!("\n{}", i18n::tr("No incluido en esta copia")));
+                let note = if !installed {
+                    let on_mods = crate::extras::MODS
+                        .iter()
+                        .any(|m| m.engine == Some(engine.id));
+                    let text = if on_mods {
+                        "Se descarga en la pestaña Mods"
+                    } else {
+                        "No incluido en esta copia"
+                    };
+                    Some(i18n::tr(text).to_owned())
+                } else {
+                    engines::lacks(engine, &self.data_dir).map(|kit| {
+                        i18n::trf(
+                            "Le falta {kit}: descárgalo abajo, en Componentes",
+                            &[("kit", &kit.name)],
+                        )
+                    })
+                };
+                if let Some(note) = note {
+                    detail.push_str(&format!("\n{note}"));
                 }
                 // What an engine not made for the PC's card says of it.
                 let only = match engine.cards {
@@ -2656,14 +2734,9 @@ impl Launcher {
             }
         });
         if let Some(engine) = picked {
-            self.engine = engine;
-            if self.save() {
-                self.tell(
-                    i18n::trf("Motor elegido: {name}.", &[("name", &engine.name)]),
-                    false,
-                );
-            }
+            self.use_engine(engine);
         }
+        self.kits_section(ui);
         theme::section(ui, "Con este motor", |ui| {
             ui.add_space(9.0);
             ui.label(
