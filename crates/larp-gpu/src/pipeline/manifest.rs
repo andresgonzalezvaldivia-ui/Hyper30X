@@ -429,11 +429,10 @@ fn to_hex(bytes: &[u8; 16]) -> String {
 struct Parts {
     /// The blobs' folder (adapter, driver and PIX mode, or vkd3d-proton's host).
     dir: Vec<u8>,
-    /// The executable's hash: the translator, the host's description of a
-    /// pipeline and every other compiled part.
-    exe: [u8; 32],
+    /// The code a description comes from ([`describing`]).
+    code: [u8; 32],
     /// The translation's settings ([`translation_settings`]); its sources
-    /// are in [`Parts::exe`].
+    /// are in [`Parts::code`].
     translation: [u8; 32],
     diagnostics: bool,
     /// The shader replacements (`crate::shader_replace::identity`).
@@ -461,7 +460,7 @@ impl Parts {
         };
         part(VERSION);
         part(&self.dir);
-        part(&self.exe);
+        part(&self.code);
         part(&self.translation);
         part(&[u8::from(self.diagnostics)]);
         part(&self.replacements);
@@ -484,17 +483,10 @@ impl Parts {
 
 /// This run's identity, `None` (no manifest) if the executable cannot be read.
 fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
-    let exe = match exe_hash() {
-        Ok(exe) => exe,
-        Err(e) => {
-            tracing::warn!(error = %e, "pipeline warm manifest: off, the executable cannot be read");
-            return None;
-        }
-    };
     let host = crate::host::host();
     let parts = Parts {
         dir: dir.as_os_str().as_encoded_bytes().to_vec(),
-        exe,
+        code: describing(),
         translation: translation_settings(),
         diagnostics: cfg!(feature = "diagnostics"),
         replacements: crate::shader_replace::identity(),
@@ -520,8 +512,8 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
 /// (`larp_shader::SWITCHES`) and the clean-up passes (`shader_opt`). This
 /// hashes the same settings, by the same accessors, the switches by name
 /// whatever their prefix, so none is left to [`blob_env`]; the sources, that
-/// file are in the executable's hash
-/// ([`Parts::exe`]). Not `build`'s hash itself: that file is left as it is.
+/// file are in [`describing`]
+/// ([`Parts::code`]). Not `build`'s hash itself: that file is left as it is.
 /// An input added to `build` is to be added here.
 fn translation_settings() -> [u8; 32] {
     translation_settings_for(larp_shader::emit::host_float_bits())
@@ -562,12 +554,36 @@ fn translation_settings_for(float_bits: u32) -> [u8; 32] {
     *hash.finalize().as_bytes()
 }
 
-fn exe_hash() -> io::Result<[u8; 32]> {
-    let file = File::open(std::env::current_exe()?)?;
+/// What describes a pipeline in this build: the translator's sources, this
+/// folder's, and the two its descriptions are made with. Hyper30X: it was
+/// the hash of the whole executable, and each new version, whatever it
+/// changed, described every pipeline again, reading tens of thousands of
+/// small files: hours on a hard disk. A name that is wrong all the same only
+/// costs its pipeline being made when it is first drawn with, as one nobody
+/// listed is.
+fn describing() -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
-    hash.update_reader(file)?;
-    Ok(*hash.finalize().as_bytes())
+    let ours = DESCRIBING.iter().map(|(_, source)| *source);
+    for source in larp_shader::sources().iter().copied().chain(ours) {
+        hash.update(&(source.len() as u64).to_le_bytes());
+        hash.update(source.as_bytes());
+    }
+    *hash.finalize().as_bytes()
 }
+
+/// The sources [`describing`] hashes beyond the translator's. `make.rs` only
+/// decides when and on which thread a pipeline is made, and this file which
+/// are passed over.
+const DESCRIBING: [(&str, &str); 8] = [
+    ("pipeline.rs", include_str!("../pipeline.rs")),
+    ("blobs.rs", include_str!("blobs.rs")),
+    ("created.rs", include_str!("created.rs")),
+    ("host.rs", include_str!("host.rs")),
+    ("known.rs", include_str!("known.rs")),
+    ("samplers.rs", include_str!("samplers.rs")),
+    ("shader_cache.rs", include_str!("../shader_cache.rs")),
+    ("shader_replace.rs", include_str!("../shader_replace.rs")),
+];
 
 /// The loaded module `name`: its path and the bytes of its file, or that it
 /// is not loaded.
@@ -639,10 +655,25 @@ fn blob_env(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(Vec<u8>, V
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_source_of_a_description_is_in_the_identity() {
+        // A file added to this folder is to be added to `DESCRIBING`, or
+        // named here as one that describes nothing.
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("pipeline");
+        for file in std::fs::read_dir(folder).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".rs") && !["make.rs", "manifest.rs"].contains(&name.as_str()) {
+                assert!(DESCRIBING.iter().any(|(listed, _)| *listed == name), "{name}");
+            }
+        }
+        assert_eq!(describing(), describing());
+    }
+
+
     fn parts() -> Parts {
         Parts {
             dir: b"C:/cache/pipelines/blobs-windows-v1-x".to_vec(),
-            exe: [1; 32],
+            code: [1; 32],
             translation: [2; 32],
             diagnostics: false,
             replacements: [3; 32],
@@ -696,7 +727,7 @@ mod tests {
         type Flip = fn(&mut Parts);
         let flips: [(&str, Flip); 15] = [
             ("dir", |p| p.dir.push(b'2')),
-            ("exe", |p| p.exe[31] ^= 1),
+            ("code", |p| p.code[31] ^= 1),
             ("translation settings", |p| p.translation[0] ^= 1),
             ("diagnostics", |p| p.diagnostics = true),
             ("replacements", |p| p.replacements[5] ^= 1),
