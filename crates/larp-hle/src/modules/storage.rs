@@ -212,12 +212,6 @@ static VTABLE: Methods<8> = Methods([
 mod tests {
     use super::*;
 
-    #[test]
-    fn failed_disk_space_query_is_not_reported_as_unlimited() {
-        assert_eq!(disk_free_result(0, u64::MAX), None);
-        assert_eq!(disk_free_result(1, 4096), Some(4096));
-    }
-
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("larp-storage-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

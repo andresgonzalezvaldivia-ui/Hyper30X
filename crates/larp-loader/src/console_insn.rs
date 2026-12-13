@@ -1658,7 +1658,7 @@ pub(crate) unsafe fn patch_clzero_loops(
 #[cfg(test)]
 mod tests {
     use super::{
-        ANSWER_USES, Answers, MONITORX, MONITORX_PATCHED, MWAITX, MWAITX_PATCHED, Op, SITES, Sites,
+        MONITORX, MONITORX_PATCHED, MWAITX, MWAITX_PATCHED, Op, SITES, Sites,
         Span, Splice, classify, retry_undecoded, span, splice, wait_patch,
     };
 
