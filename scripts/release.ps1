@@ -17,14 +17,25 @@ if (-not $NoBuild) {
     try { cargo build --release -p hyper30x; if ($LASTEXITCODE) { throw 'the build failed' } }
     finally { Pop-Location }
 }
+# Copies a program without this PC's user name: the compiler writes the paths
+# of cargo's registry, under the user's folder, into the panic messages. The
+# name is written over with as many underscores, so nothing else moves.
+function Copy-Program([string] $from, [string] $to) {
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $user = Split-Path $env:USERPROFILE -Leaf
+    $bytes = $latin1.GetBytes($user)
+    $text = $latin1.GetString([IO.File]::ReadAllBytes($from))
+    $clean = $text.Replace("\Users\$($latin1.GetString($bytes))\", "\Users\$('_' * $bytes.Length)\")
+    [IO.File]::WriteAllBytes($to, $latin1.GetBytes($clean))
+}
 $exe = "$root\target\release\Hyper30X.exe"
 $name = "Hyper30X-$version"
 $dist = "$root\dist"
 $out = "$dist\$name"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force "$out\docs" | Out-Null
-Copy-Item $exe "$out\Hyper30X.exe"
-Copy-Item $exe "$out\Hyper30X Setup.exe"
+Copy-Program $exe "$out\Hyper30X.exe"
+Copy-Item "$out\Hyper30X.exe" "$out\Hyper30X Setup.exe"
 Copy-Item "$root\README.md", "$root\LICENSE", "$root\hyper30x.example.toml" $out
 Copy-Item "$root\docs\*.md" "$out\docs"
 # The engines of other authors: GPL-3.0 like Hyper30X; their source is where
@@ -75,7 +86,7 @@ foreach ($e in $bundled) {
     }
     $dir = "$out\motores\$($e.Id)"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    Copy-Item $built "$dir\$($e.Exe)"
+    Copy-Program $built "$dir\$($e.Exe)"
     Copy-Item "$src\LICENSE" "$dir\LICENSE"
     if (Test-Path "$src\CREDITS.md") { Copy-Item "$src\CREDITS.md" "$dir\CREDITS.md" }
     if ($e.Licences) {
@@ -128,5 +139,14 @@ Los ajustes y las partidas se guardan en %LOCALAPPDATA%\Hyper30X.
 Set-Content -Path "$out\LEEME.txt" -Value $readme -Encoding UTF8
 $zip = "$dist\$name.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path $out -DestinationPath $zip -CompressionLevel Optimal
+# Not Compress-Archive: Windows PowerShell's writes backslashes into the zip,
+# which some programs unpack as part of the file's name.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    Get-ChildItem $out -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $entry = $_.FullName.Substring($dist.Length + 1).Replace('\', '/')
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $entry, 'Optimal') | Out-Null
+    }
+} finally { $archive.Dispose() }
 Get-Item $zip | Select-Object FullName, Length

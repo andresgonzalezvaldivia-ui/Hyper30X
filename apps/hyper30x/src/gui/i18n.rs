@@ -631,6 +631,11 @@ const PAIRS: &[(&str, &str)] = &[
         "La resolución de tu pantalla, Series X y sin trazado de rayos.",
         "Your screen's resolution, Series X and no ray tracing.",
     ),
+    (
+        "La resolución de tu pantalla y Series X.",
+        "Your screen's resolution and Series X.",
+    ),
+    ("Este motor lo usa siempre.", "This engine always uses it."),
     ("Recomendado para tu tarjeta", "Recommended for your card"),
     ("En uso", "In use"),
     ("Usar", "Use"),

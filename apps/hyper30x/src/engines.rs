@@ -319,6 +319,12 @@ fn runs(path: &Path) -> bool {
         && start == *b"MZ"
 }
 
+/// Whether `engine` always traces rays, whatever [`Wanted::ray_tracing`]
+/// says: larp has no switch for it.
+pub fn always_traces_rays(engine: &Engine) -> bool {
+    matches!(engine.id, "hyper-amd" | "larp-amd" | "larp-nvidia" | "coop")
+}
+
 /// Whether `engine` has a use for [`Wanted::extra_threads`].
 pub fn has_extra_threads(engine: &Engine) -> bool {
     engine.id == "hyper-amd"
@@ -1152,6 +1158,24 @@ mod tests {
             .map(|e| e.id)
             .collect();
         assert_eq!(offered, ["hyper-amd"]);
+    }
+
+    /// The switch is shown only where it changes the engine's start.
+    #[test]
+    fn engines_that_always_trace_rays_are_told_apart() {
+        for engine in ENGINES.iter().filter(|e| !e.builtin) {
+            let with = |ray_tracing| {
+                let w = Wanted {
+                    ray_tracing,
+                    ..wanted(Path::new(EXE), Path::new(DATA))
+                };
+                let start = start_of(engine.id, &w, Path::new(r"D:\H\motores\x"));
+                (texts(&start), start.env)
+            };
+            let ignored = with(true) == with(false);
+            assert_eq!(always_traces_rays(engine), ignored, "{}", engine.id);
+        }
+        assert!(!always_traces_rays(by_id("hyper-clasico").unwrap()));
     }
 
     #[test]

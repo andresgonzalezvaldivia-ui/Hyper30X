@@ -996,7 +996,7 @@ impl Launcher {
         if self.unlocked_fps {
             parts.push(i18n::tr("más de 30 FPS").to_owned());
         }
-        if self.ray_tracing {
+        if self.ray_tracing || crate::engines::always_traces_rays(self.engine) {
             parts.push(i18n::tr("trazado de rayos").to_owned());
         }
         if self.engine.builtin && saves_memory(self.memory) {
@@ -1683,11 +1683,14 @@ impl Launcher {
         theme::section(ui, "Rendimiento", |ui| {
             let recommended = self.is_recommended();
             let classic = self.engine.builtin;
+            let always_traced = crate::engines::always_traces_rays(self.engine);
             theme::row(
                 ui,
                 true,
                 "Ajustes recomendados para este PC",
-                Some(if !classic {
+                Some(if always_traced {
+                    "La resolución de tu pantalla y Series X."
+                } else if !classic {
                     "La resolución de tu pantalla, Series X y sin trazado de rayos."
                 } else if recommended {
                     "En uso: perfil ultra, la resolución de tu pantalla, Series X, sin trazado \
@@ -1756,9 +1759,18 @@ impl Launcher {
                 ui,
                 false,
                 "Trazado de rayos",
-                Some("Luz indirecta en interiores; un tercio más lento."),
+                Some(if always_traced {
+                    "Este motor lo usa siempre."
+                } else {
+                    "Luz indirecta en interiores; un tercio más lento."
+                }),
                 |ui| {
-                    theme::switch(ui, &mut self.ray_tracing);
+                    if always_traced {
+                        let always = RichText::new(i18n::tr("Siempre"));
+                        ui.label(always.font(theme::regular(13.5)).color(MUTED));
+                    } else {
+                        theme::switch(ui, &mut self.ray_tracing);
+                    }
                 },
             );
             let gpu = match &self.gpu {

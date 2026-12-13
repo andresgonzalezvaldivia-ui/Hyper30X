@@ -384,6 +384,12 @@ impl Launcher {
                     if on { OK } else { WARNING },
                 )
             }
+            Item::RayTracing if crate::engines::always_traces_rays(self.engine) => (
+                "Trazado de rayos",
+                "Este motor lo usa siempre.",
+                tr("Siempre").to_owned(),
+                MUTED,
+            ),
             Item::RayTracing => (
                 "Trazado de rayos",
                 "Luz más real, un tercio más lento",
@@ -688,6 +694,9 @@ impl Launcher {
                 if !self.is_recommended() {
                     self.apply_recommended();
                 }
+            }
+            Item::RayTracing if crate::engines::always_traces_rays(self.engine) => {
+                self.tell("Este motor lo usa siempre.", false);
             }
             Item::RayTracing => {
                 self.ray_tracing = !self.ray_tracing;
