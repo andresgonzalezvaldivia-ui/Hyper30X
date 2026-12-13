@@ -669,7 +669,7 @@ mod tests {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("pipeline");
         for file in std::fs::read_dir(folder).unwrap() {
             let name = file.unwrap().file_name().into_string().unwrap();
-            if name.ends_with(".rs") && !["make.rs", "manifest.rs"].contains(&name.as_str()) {
+            if name.ends_with(".rs") && !["driver_cache.rs", "make.rs", "manifest.rs"].contains(&name.as_str()) {
                 assert!(DESCRIBING.iter().any(|(listed, _)| *listed == name), "{name}");
             }
         }

@@ -500,6 +500,15 @@ thread_local! {
     /// The name of the pipeline [`pipeline`] was last asked for on this
     /// thread ([`take_last_name`]).
     static LAST_NAME: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// How long the driver took to make that pipeline from its blob
+    /// ([`take_last_load`]).
+    static LAST_LOAD: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// The driver's time for the pipeline last made from its blob on this
+/// thread, taken: `None` for one passed over or compiled without a blob.
+pub(crate) fn take_last_load() -> Option<std::time::Duration> {
+    LAST_LOAD.take()
 }
 
 /// The name on disk of the pipeline [`pipeline`] was last asked for on this
@@ -744,6 +753,7 @@ fn pipeline_in<T>(
             match made {
                 Ok(pso) => {
                     let driver = created.elapsed();
+                    LAST_LOAD.set(Some(driver));
                     COUNTS.with_blob[kind].add(driver);
                     note_in_play(true, driver);
                     COUNTS.blob_bytes[kind].fetch_add(blob.len() as u64, Relaxed);

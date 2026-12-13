@@ -215,14 +215,30 @@ impl Pending {
         let always_keep = (compute && !defer_compute) || keep_graphics_pipelines();
         let guarded = keep_drawn || keep_quad || world;
         let keep_resident = always_keep || kept_under_commit_guard(guarded, commit_low);
+        let mut pass_over = false;
         let warming = self.needs_blob_only(keep_resident);
+        // The first few are made from their blobs all the same, and timed:
+        // with the driver's own cache gone, none is passed over
+        // (`super::driver_cache`).
+        let blobs_folder = || super::blobs::entries_dir().map(std::path::Path::to_path_buf);
+        let ticket = match warming.then(|| super::driver_cache::PROBE.ask(blobs_folder)) {
+            Some(super::driver_cache::Answer::Try(ticket)) => Some(ticket),
+            Some(super::driver_cache::Answer::MakeAgain) | None => None,
+            Some(super::driver_cache::Answer::PassOver) => {
+                pass_over = true;
+                None
+            }
+        };
+        if ticket.is_some() {
+            let _ = super::blobs::take_last_load();
+        }
         // A pipeline made only for its blob, whose blob the warm manifest
         // names and is on disk, is passed over without being described
         // (`super::manifest`): no translation, no root signature.
         let expected = if warming { super::manifest::expected(&self.key) } else { None };
         let decision = super::manifest::warm_decision(
             super::manifest::mode(),
-            warming,
+            pass_over,
             expected.is_some(),
             expected.as_deref().is_some_and(super::blobs::on_disk),
         );
@@ -231,7 +247,7 @@ impl Pending {
             skip,
             || {
                 forget_described();
-                let (made, passed) = super::blobs::unless_on_disk(warming, host);
+                let (made, passed) = super::blobs::unless_on_disk(pass_over, host);
                 let name = super::blobs::take_last_name();
                 let checked = match (decision, expected.as_deref()) {
                     (super::manifest::Warm::Verify, Some(expected)) => {
@@ -257,6 +273,9 @@ impl Pending {
                 made
             },
         );
+        if let Some(ticket) = ticket {
+            ticket.took(super::blobs::take_last_load());
+        }
         // Passed over and released: only now is it not made.
         let (passed_over, skipped) = passed_over_counted(skip, warmed.is_none());
         if passed_over {
@@ -2017,6 +2036,7 @@ fn progress() {
                 if hold && LISTED_QUEUED.load(Ordering::Relaxed) && since.elapsed() >= HOLD_EMPTY {
                     note_hold_ended();
                     HOLD.store(false, Ordering::Relaxed);
+                    super::driver_cache::PROBE.all_made();
                     let (shader_cache_hits, shader_cache_misses) = crate::shader_cache::counts();
                     // The `_s` times are thread-seconds summed over every
                     // thread since the start, as in the "host pipelines: all
