@@ -142,6 +142,12 @@ const PAIRS: &[(&str, &str)] = &[
     ("Rápido", "Fast"),
     ("Ultra", "Ultra"),
     ("Seguro", "Safe"),
+    ("Hilos extra", "Extra threads"),
+    ("Más FPS, a veces a tirones", "More FPS, sometimes uneven"),
+    (
+        "Más FPS con un procesador de 16 hilos o más, pero a veces a tirones. Apágalo si la gráfica se cuelga.",
+        "More FPS with a processor of 16 threads or more, but sometimes uneven. Turn it off if the graphics card hangs.",
+    ),
     ("Más de 30 FPS", "More than 30 FPS"),
     (
         "Menús y vídeos a 60; en la calle depende de la GPU.",

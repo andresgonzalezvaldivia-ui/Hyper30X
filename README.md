@@ -22,8 +22,18 @@ descomprime el zip, abre `Hyper30X Setup.exe` para preparar el PC (ver
 Windows puede avisar al abrirlos la primera vez. Para compilarlo tú, ver
 [Empezar](#empezar).
 
-## Estado (2026-12-02, versión 1.3.0 Gold Edition)
+## Estado (2026-12-12, versión 1.5.0)
 
+El motor recomendado es **Hyper AMD** (Radeon RX 6000 o más nueva) o **Hyper
+NVIDIA** (GeForce RTX, sin probar en una): ver **Motor**, en
+[Empezar](#empezar).
+
+Medido en un Ryzen 9 5950X con una RX 6950 XT y 32 GB, Series S a 1080p, en la
+misma calle: **32 FPS** con Hyper AMD y 27 con larp 1.3.1, del que nace; con
+**Hilos extra**, de 34 a 39, a veces a tirones (ver
+[docs/rendimiento.md](docs/rendimiento.md)).
+
+Lo que sigue es de **Hyper clásico**, el motor de dentro de `Hyper30X.exe`.
 Base: el fork para AMD de Belobug (ver [Créditos](#créditos)). Medido en su
 equipo de pruebas (i9-12900K, 64 GB de RAM, Radeon RX 7900 XTX, sin trazado de
 rayos):
@@ -125,7 +135,7 @@ En la ventana de escritorio:
     el [vodka](https://github.com/skuza-oss/vodka) 0.6.3 de skuza con mejoras
     de larp que le faltaban. Carga los mods y necesita Direct3D 12 Agility,
     de Microsoft (se descarga en **Motor**, en Componentes).
-  - **Hyper clásico**: el Hyper de antes de la 1.4.0, dentro de
+  - **Hyper clásico**: el Hyper de antes de la 1.5.0, dentro de
     `Hyper30X.exe`: con sus perfiles, **Preparar** y el modo de poca memoria.
     En NVIDIA va sin los dos parches que leen la memoria del juego a través
     del bus (`HYPER30X_PORT_CONSTANTS` y `_CBV`), que ahí bajan a 3 FPS
@@ -135,15 +145,38 @@ En la ventana de escritorio:
   - **victory-amd** de [eikkapine](https://github.com/eikkapine/victory-amd)
     (v2026.11.30.7): Radeon RX 6000 o más nueva, con los ajustes que su
     lanzador elige por la VRAM, la RAM y los hilos (desde 8 GB y 16 GB).
+  - **larp para AMD**, **larp para NVIDIA** (los 1.3.1 de
+    [LarpCity](https://github.com/larpcity/larp)), **MiniXS** 2.1.2 de
+    [Androtim](https://github.com/Androtim/MiniXS) (el que probar con 8 GB de
+    VRAM o 16 GB de RAM) y **vodka** 0.6.3 de
+    [skuza](https://github.com/skuza-oss/vodka) (solo GeForce RTX): como sus
+    autores los publican. Cargan los mods.
   - **Darner** de [TrustNo1](https://codefloe.com/TrustNo1/Darner)
     (v2026.12.02.02), el sucesor de VIctory-NVIDIA, para las dos marcas: con
     una GeForce, DLSS y su generación de frames; en una Radeon va sin DLSS (en
     una RX 6950 XT con 32 GB, unos 17 FPS jugando). Menú F1.
 
-  Los tres últimos van compilados sin cambios en `motores\<motor>\` (con su
-  licencia GPL-3.0 y dónde está su código, `FUENTE.txt`), arrancan con sus
-  propias teclas y ajustes, y guardan su caché y sus partidas en
-  `motores\<motor>` dentro de las carpetas de Hyper30X, aparte.
+  Todos menos Hyper clásico van en `motores\<motor>\`, con su licencia
+  GPL-3.0 y dónde está su código (`FUENTE.txt`). Los de otros autores van sin
+  cambios; los de Hyper AMD y Hyper NVIDIA están en las ramas
+  `motor/hyper-amd` y `motor/hyper-nvidia` de este repositorio. Cada uno
+  guarda su caché y sus partidas en `motores\<motor>` dentro de las carpetas
+  de Hyper30X, aparte; los dos Hyper nuevos empiezan con una copia de la
+  partida de Hyper clásico.
+
+  Los motores de la familia de larp (los dos Hyper, larp, MiniXS y vodka)
+  preparan el juego solos, en su pantalla de inicio: la primera vez puede
+  tardar media hora; después, segundos. Con una SSD tarda menos.
+- **Mods**: [Kerosene](https://github.com/ACDevkit/Kerosene),
+  [VISE](https://github.com/letilav0/VISE) y
+  [Menyoo](https://github.com/joeplenty/menyoo-dx12) se descargan de la página
+  de su autor, se comprueban y quedan instalados para los motores que los
+  cargan; se pueden usar varios a la vez, y apagar o quitar cada uno.
+  [4PlayersCoop](https://github.com/vyksav/4PlayersCoop) trae su propio motor
+  y se juega con su botón. Ninguno viene en el paquete.
+- **Progreso**: cómo van los motores de PC según
+  [portwatch-vi.xyz](https://portwatch-vi.xyz/), al día cada 30 minutos. El
+  número de Hyper30X es una estimación nuestra.
 - **Teclas**: como el mando de Xbox. Arriba, el mando dibujado (se ilumina el
   control que miras o cambias); debajo, una fila por control (A, B, X, Y,
   gatillos, parachoques, cruceta, sticks, Vista y Menú) con la tecla o el
@@ -237,8 +270,8 @@ Xbox Game Bar el interruptor que la abre con ese botón (**Ajustes → Mando →
 Game Bar de Windows** lleva ahí). Con la Game Bar encendida, F1 y Vista +
 Menú mantenidos siguen abriendo la guía.
 
-**Motores de otros autores** (Belobug, victory-amd y Darner): la
-guía se ve encima del juego, pero el juego también recibe lo que pulses
+**Los Hyper nuevos y los motores de otros autores** (larp, MiniXS, vodka,
+Belobug, victory-amd y Darner): la guía se ve encima del juego, pero el juego también recibe lo que pulses
 mientras está abierta y no sabe tu nombre; el contador de FPS es el suyo, con
 su tecla. El F1 de Darner sigue siendo su menú: con ese motor, la
 guía se abre con el mando (o con otra tecla elegida en Ajustes → Mando).
@@ -454,8 +487,17 @@ git conserva el orden de los cambios, sus autores y sus fechas.
   protección sobre cada vista de una página (con Spexivus, joroyt y
   tightfall) y las lecturas en memoria del título de Joshua Odom.
 - **Geckomacabre** y **cxy0072019-sketch**: la lectura de texturas de vuelta.
-- Motores de la pestaña **Motor**, compilados sin cambios de su código y
-  repartidos con su licencia (GPL-3.0) en `motores\`:
+- Motores de la pestaña **Motor**, repartidos con su licencia (GPL-3.0) en
+  `motores\`. Hyper AMD y Hyper NVIDIA llevan cambios, con sus autores y sus
+  fechas en el historial de las ramas `motor/hyper-amd` y
+  `motor/hyper-nvidia`; los demás, ninguno:
+  - **[larpcity/larp](https://github.com/larpcity/larp)**, de LarpCity y sus
+    colaboradores: la base de Hyper AMD (1.3.1 para AMD) y las mejoras
+    posteriores que llevan los dos Hyper; y sus 1.3.1 tal cual.
+  - **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** 0.6.3, de skuza,
+    nacido de larp: la base de Hyper NVIDIA; y tal cual.
+  - **[Androtim/MiniXS](https://github.com/Androtim/MiniXS)** 2.1.2, de
+    Androtim, nacido de larp.
   - **Belobug**, de [Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)
     (cd8dfc0); como su repositorio ya no está, su código va en la rama
     `motor/belobug` de este.

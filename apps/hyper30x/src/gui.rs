@@ -188,6 +188,8 @@ struct Launcher {
     series_s: bool,
     /// The title's ray-traced indirect light.
     ray_tracing: bool,
+    /// Hyper AMD takes threads for itself (`[rendimiento].hilos_extra`).
+    extra_threads: bool,
     /// The title's motion blur, written into its own settings at the start.
     motion_blur: bool,
     /// The launcher's language (`[lanzador].idioma`).
@@ -401,6 +403,7 @@ impl Launcher {
             unlocked_fps: config.unlocked_fps.unwrap_or(false),
             series_s: config.series_s.unwrap_or(false),
             ray_tracing: config.ray_tracing.unwrap_or(false),
+            extra_threads: config.extra_threads.unwrap_or(false),
             motion_blur: config.motion_blur.unwrap_or(false),
             language,
             engine,
@@ -436,6 +439,7 @@ impl Launcher {
                 unlocked_fps: false,
                 series_s: false,
                 ray_tracing: false,
+                extra_threads: false,
                 big_picture: false,
                 motion_blur: false,
                 language: String::new(),
@@ -777,6 +781,7 @@ impl Launcher {
             ray_tracing: self.ray_tracing,
             big_picture: self.start_big,
             motion_blur: self.motion_blur,
+            extra_threads: self.extra_threads,
             language: self.language.code().to_owned(),
             engine: self.engine.id.to_owned(),
             fps_counter: self.fps_counter,
@@ -1164,6 +1169,7 @@ impl Launcher {
             fullscreen: self.fullscreen,
             fps_counter: self.fps_counter,
             low_memory: saves_memory(self.memory),
+            extra_threads: self.extra_threads,
             vram_gb: self.gpu.as_ref().map_or(0, |g| (g.memory_mb + 512) / 1024),
             ram_gb: self
                 .memory
@@ -1310,6 +1316,7 @@ impl Launcher {
             ("Más de 30 FPS", yes(self.unlocked_fps)),
             ("Series S", yes(self.series_s)),
             ("Trazado de rayos", yes(self.ray_tracing)),
+            ("Hilos extra", yes(self.extra_threads)),
             ("Desenfoque de movimiento", yes(self.motion_blur)),
             ("Preparado", yes(self.prepared)),
             ("Big Picture", yes(self.mode == Mode::BigPicture)),
@@ -1722,6 +1729,10 @@ impl Launcher {
                         );
                     },
                 );
+            } else if crate::engines::has_extra_threads(self.engine) {
+                theme::row(ui, false, "Hilos extra", Some(EXTRA_THREADS), |ui| {
+                    theme::switch(ui, &mut self.extra_threads);
+                });
             }
             theme::row(
                 ui,
@@ -2818,6 +2829,9 @@ fn profile_label(profile: Profile) -> &'static str {
         Profile::Safe => "Seguro",
     }
 }
+
+const EXTRA_THREADS: &str = "Más FPS con un procesador de 16 hilos o más, pero a veces a \
+                             tirones. Apágalo si la gráfica se cuelga.";
 
 fn profile_detail(profile: Profile) -> &'static str {
     match profile {

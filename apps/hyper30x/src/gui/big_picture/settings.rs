@@ -329,6 +329,12 @@ impl Launcher {
                 self.engine.name.to_owned(),
                 MUTED,
             ),
+            Item::Performance if crate::engines::has_extra_threads(self.engine) => (
+                "Hilos extra",
+                "Más FPS, a veces a tirones",
+                yes_no(self.extra_threads),
+                MUTED,
+            ),
             Item::Performance => (
                 "Rendimiento",
                 "Más FPS o más calidad",
@@ -648,6 +654,10 @@ impl Launcher {
                     self.engine = next;
                     self.save();
                 }
+            }
+            Item::Performance if crate::engines::has_extra_threads(self.engine) => {
+                self.extra_threads = !self.extra_threads;
+                self.save();
             }
             Item::Performance | Item::MotionBlur if !self.engine.builtin => {
                 self.tell("Solo en Hyper clásico: este motor tiene los suyos.", false);

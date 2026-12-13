@@ -48,6 +48,9 @@ pub struct Config {
     pub series_s: Option<bool>,
     /// `[rendimiento].trazado_rayos`: the title's ray-traced indirect light.
     pub ray_tracing: Option<bool>,
+    /// `[rendimiento].hilos_extra`: Hyper AMD takes threads of the processor
+    /// for itself: more FPS, not always even.
+    pub extra_threads: Option<bool>,
     /// `[lanzador].abrir_en_big_picture`: the launcher opens in Big Picture
     /// (full screen, for a controller); `None` is the default, no: the
     /// desktop window. (The `big_picture` key of 1.0 and before, which the
@@ -86,6 +89,7 @@ pub struct Settings {
     pub unlocked_fps: bool,
     pub series_s: bool,
     pub ray_tracing: bool,
+    pub extra_threads: bool,
     pub big_picture: bool,
     pub motion_blur: bool,
     pub language: String,
@@ -168,6 +172,8 @@ struct FilePerformance {
     series_s: Option<bool>,
     #[serde(rename = "trazado_rayos")]
     ray_tracing: Option<bool>,
+    #[serde(rename = "hilos_extra")]
+    extra_threads: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -234,6 +240,7 @@ impl Config {
         cfg.unlocked_fps = parsed.performance.unlocked_fps;
         cfg.series_s = parsed.performance.series_s;
         cfg.ray_tracing = parsed.performance.ray_tracing;
+        cfg.extra_threads = parsed.performance.extra_threads;
         cfg.resolution = parsed.display.resolution;
         cfg.big_picture = parsed.launcher.big_picture;
         cfg.language = parsed.launcher.language;
@@ -290,6 +297,7 @@ impl Config {
             unlocked_fps: None,
             series_s: None,
             ray_tracing: None,
+            extra_threads: None,
             big_picture: None,
             language: None,
             engine: None,
@@ -398,6 +406,7 @@ pub fn save_settings(path: &Path, settings: &Settings) -> Result<()> {
     performance.insert("mas_fps".into(), Value::Boolean(settings.unlocked_fps));
     performance.insert("series_s".into(), Value::Boolean(settings.series_s));
     performance.insert("trazado_rayos".into(), Value::Boolean(settings.ray_tracing));
+    performance.insert("hilos_extra".into(), Value::Boolean(settings.extra_threads));
     table.insert("rendimiento".into(), Value::Table(performance));
     let mut mouse = Table::new();
     let sensitivity = (f64::from(settings.mouse_sensitivity) * 100.0).round() / 100.0;
@@ -576,6 +585,7 @@ mod tests {
             unlocked_fps: false,
             series_s: false,
             ray_tracing: false,
+            extra_threads: false,
             big_picture: false,
             motion_blur: false,
             language: "es".into(),
@@ -600,6 +610,7 @@ mod tests {
             unlocked_fps: true,
             series_s: false,
             ray_tracing: true,
+            extra_threads: true,
             big_picture: false,
             motion_blur: true,
             language: "en".into(),
@@ -625,6 +636,7 @@ mod tests {
             ),
             (Some(true), Some(false), Some(true))
         );
+        assert_eq!(parsed.performance.extra_threads, Some(true));
         assert_eq!(parsed.display.resolution.as_deref(), Some("1280x720"));
         assert_eq!(parsed.launcher.big_picture, Some(false));
         assert_eq!(parsed.display.motion_blur, Some(true));

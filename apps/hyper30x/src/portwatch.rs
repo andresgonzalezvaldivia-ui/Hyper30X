@@ -67,12 +67,12 @@ impl Play {
 
 /// Hyper30X, by the same rule: the prologue played through and the first
 /// missions begun, the picture of its base but for small faults, the frames
-/// a second of docs/rendimiento.md's heaviest scenes, and a crash now and
-/// then.
+/// a second Hyper AMD holds in the streets (32 at Series S, on a Ryzen 9
+/// 5950X with an RX 6950 XT: docs/rendimiento.md), and a crash now and then.
 pub const HYPER: Play = Play {
     story: 0.1,
     picture: 0.75,
-    fps: 14.2,
+    fps: 30.0,
     stability: 0.55,
 };
 
@@ -438,8 +438,8 @@ mod tests {
     #[test]
     fn hyper_is_scored_as_the_rest() {
         let board = read(TRACKED).unwrap();
-        // 50 + 50 * (0.1*0.35 + 0.75*0.25 + 14.2/30*0.2 + 0.55*0.2)
-        assert_eq!(HYPER.score(), 71.4);
+        // 50 + 50 * (0.1*0.35 + 0.75*0.25 + 30/30*0.2 + 0.55*0.2)
+        assert_eq!(HYPER.score(), 76.6);
         assert_eq!(board.place(HYPER.score()), 2);
         assert_eq!(board.place(99.0), 1);
     }

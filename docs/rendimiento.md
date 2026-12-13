@@ -7,6 +7,37 @@ preparado, modo de poca memoria (automático con menos de 64 GB), salida a
 llegar solo a la partida (el prólogo); de cada una se toman los frames de la
 partida (500 draws o más) del registro de la versión con diagnósticos.
 
+## Hyper AMD (1.5.0)
+
+El motor nuevo, compilado para repartir, en el mismo PC: Series S a
+1920x1080, sin límite de FPS, la misma partida. El juego se queda quieto en
+la calle donde la partida empieza (6.200-6.400 draws), de 40 segundos a tres
+minutos y medio; cada prueba arranca el juego de nuevo.
+
+| Prueba | FPS (mediana) | El 5 % más lento | La tarjeta, ocupada |
+|---|---|---|---|
+| larp 1.3.1 para AMD, sin cambios | 27,2 | 40 ms | 83 % |
+| Hyper AMD, sin los hilos extra | 32,3 | 33 ms | 89 % |
+| con `LARP_SUBMIT_AHEAD=1` | 32,4 | 33 ms | 89 % |
+| con `LARP_CORES=ccd` | 32,2 | 33 ms | 85 % |
+| con `LARP_DEFER_LISTS=1` | 34,5 | 43 ms | 95 % |
+| con las dos, cinco arranques | 38,7 · 33,8 · 35,9 · 36,9 · (con `LARP_CORES=ccd`) 35,9 | 29 · 44 · 43 · 44 · 43 ms | 93-99 % |
+
+Sin los hilos extra los frames van parejos: es lo que el lanzador usa en
+Hyper AMD. `LARP_DEFER_LISTS` y `LARP_SUBMIT_AHEAD` juntas dan más FPS, pero
+solo un arranque de los cinco fue parejo entero; en los demás, a ratos un
+frame llega unos 17 ms tarde y el siguiente recupera. Por eso son una
+elección: **Hilos extra**, en Jugar.
+
+Andando por la ciudad nueve minutos con las dos, el registro de fallos de la
+tarjeta encendido y el PC compilando a la vez: mediana de 43 FPS (de 33 a 60
+en ocho de cada diez tramos de cinco segundos), con una parada de 3 segundos
+y otras de uno al llegar a sitios nuevos (el juego está en un disco duro). La
+tarjeta no se cayó.
+
+Lo de abajo es de **Hyper clásico**, en Series X y con diagnósticos: no es la
+misma prueba y no se compara directamente.
+
 ## Series X
 
 | Prueba | Mediana por frame | El 10 % más lento | FPS de media | Frames de más de 100 ms | de más de 250 ms |

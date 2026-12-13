@@ -1,5 +1,5 @@
 //! The engines the game can run on (the launcher's Motor page): Hyper AMD,
-//! born of larp, and Hyper NVIDIA, of vodka; the Hyper of before 1.4.0,
+//! born of larp, and Hyper NVIDIA, of vodka; the Hyper of before 1.5.0,
 //! inside this program; and builds of other authors' engines. All but that
 //! one are bundled beside it (`motores\<id>\<its program>`) and started the
 //! way their authors start them: LarpCity's larp (its package's
@@ -319,6 +319,11 @@ fn runs(path: &Path) -> bool {
         && start == *b"MZ"
 }
 
+/// Whether `engine` has a use for [`Wanted::extra_threads`].
+pub fn has_extra_threads(engine: &Engine) -> bool {
+    engine.id == "hyper-amd"
+}
+
 /// What a start on an engine of another author is asked for.
 pub struct Wanted<'a> {
     /// The title's executable.
@@ -332,6 +337,8 @@ pub struct Wanted<'a> {
     pub fps_counter: bool,
     /// Hyper's low-memory mode is on (under 64 GB: `crate::profile`).
     pub low_memory: bool,
+    /// Hyper AMD may take threads of the processor for itself.
+    pub extra_threads: bool,
     /// The PC.
     pub vram_gb: u64,
     pub ram_gb: u64,
@@ -371,7 +378,8 @@ fn start_at(engine: &Engine, wanted: &Wanted, program: PathBuf, dir: PathBuf) ->
     let (args, mut env) = match engine.id {
         "belobug" => belobug(wanted, &cache, &data, &game_dir),
         "victory-amd" => victory_amd(wanted, &cache, &data, &game_dir, &dir),
-        "hyper-amd" | "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
+        "hyper-amd" => hyper_amd(wanted, &cache, &data),
+        "larp-amd" | "larp-nvidia" => larp(wanted, &cache, &data),
         "minixs" => minixs(wanted, &cache, &data),
         "hyper-nvidia" | "vodka" => vodka(wanted, &cache, &data, &dir),
         "coop" => coop(wanted, &cache, &data, &dir),
@@ -838,6 +846,23 @@ fn larp(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, S
     (args, larp_family(w, cache, data))
 }
 
+/// Hyper AMD: larp's start and, when asked for, the two switches that have
+/// threads of its own translate the title's lists and hand them to the card.
+/// On a Ryzen 9 5950X with an RX 6950 XT, one spot of the streets at Series
+/// S: 32.3 FPS without them, one frame like the next; 33.8 to 38.7 with them,
+/// and in three starts of four one frame long and one short. larp calls both
+/// experimental, so they are the player's choice.
+fn hyper_amd(w: &Wanted, cache: &Path, data: &Path) -> (Vec<OsString>, Vec<(String, String)>) {
+    let (args, mut env) = larp(w, cache, data);
+    if w.extra_threads {
+        env.extend(pairs(&[
+            ("LARP_DEFER_LISTS", "1"),
+            ("LARP_SUBMIT_AHEAD", "1"),
+        ]));
+    }
+    (args, env)
+}
+
 /// MiniXS 2.1.2: its own `play`, which picks its memory budgets for the card
 /// by itself, with its logs and kits here (`VICTORY_HOME`: by default
 /// `%LOCALAPPDATA%\victory`) and its menu's changes kept from MiniXS's own
@@ -988,6 +1013,7 @@ mod tests {
             fullscreen: true,
             fps_counter: true,
             low_memory: true,
+            extra_threads: false,
             vram_gb: 16,
             ram_gb: 32,
             threads: 32,
@@ -1048,7 +1074,7 @@ mod tests {
         let alone = |e: &Engine| e.builtin;
         for vendor in [Some(AMD), Some(NVIDIA), None] {
             assert_eq!(default_with(vendor, alone).id, "hyper-clasico");
-            // What a config of before 1.4.0 says.
+            // What a config of before 1.5.0 says.
             for id in ["hyper-amd", "hyper-nvidia"] {
                 assert_eq!(
                     chosen_with(Some(id), vendor, alone).id,
@@ -1098,6 +1124,34 @@ mod tests {
                 .collect();
             assert_eq!(ours.env, renamed);
         }
+    }
+
+    /// Both or neither: the first alone is faster but uneven.
+    #[test]
+    fn hyper_amd_takes_threads_for_itself_when_asked() {
+        let with = |id: &str, extra_threads: bool| {
+            let w = Wanted {
+                extra_threads,
+                ..wanted(Path::new(EXE), Path::new(DATA))
+            };
+            let start = start_of(id, &w, Path::new(r"D:\H\motores\x"));
+            ["LARP_DEFER_LISTS", "LARP_SUBMIT_AHEAD"].map(|name| value(&start, name) == Some("1"))
+        };
+        assert_eq!(with("hyper-amd", true), [true, true]);
+        assert_eq!(with("hyper-amd", false), [false, false]);
+        for other in ["larp-amd", "larp-nvidia", "hyper-nvidia", "vodka", "minixs"] {
+            assert_eq!(with(other, true), [false, false], "{other}");
+        }
+    }
+
+    #[test]
+    fn extra_threads_are_offered_where_they_are_used() {
+        let offered: Vec<&str> = ENGINES
+            .iter()
+            .filter(|e| has_extra_threads(e))
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(offered, ["hyper-amd"]);
     }
 
     #[test]

@@ -36,6 +36,9 @@ mas_fps = false
 series_s = false
 # The title's ray-traced indirect light (a third slower).   env: HYPER30X_BVH_BUILDER=1
 trazado_rayos = false
+# Hyper AMD takes threads of the processor for itself: more FPS with 16 or
+# more of them, sometimes uneven.   env: LARP_DEFER_LISTS=1, LARP_SUBMIT_AHEAD=1
+hilos_extra = false
 
 [pantalla]
 # The title over the whole screen (F11 or Alt+Enter in the game switches).
