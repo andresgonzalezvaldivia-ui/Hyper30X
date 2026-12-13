@@ -24,6 +24,7 @@ mod extras_page;
 mod gamepad;
 mod global_input;
 pub mod i18n;
+mod our_engine_page;
 mod progress_page;
 mod setup;
 mod sounds;
@@ -45,6 +46,14 @@ use hyper30x_core::{Config, Settings};
 use crate::profile::{self, Profile};
 use crate::releases::RELEASES;
 use theme::{ACCENT, BG, BORDER, ERROR, MUTED, OK, PANEL, RAIL, RAISED, SUBTLE, TEXT, WARNING};
+
+/// Hyper30X's Discord.
+const DISCORD: &str = "https://discord.gg/h84PqsR6qZ";
+
+/// Opens a page in the player's own browser.
+fn open_link(url: &str) {
+    let _ = Command::new("explorer").arg(url).spawn();
+}
 
 /// The sizes the title can draw at, as the launcher offers them.
 const RESOLUTIONS: [&str; 6] = [
@@ -120,6 +129,7 @@ enum Page {
     Engine,
     Mods,
     Progress,
+    OurEngine,
     Keys,
     Releases,
     Settings,
@@ -369,13 +379,14 @@ impl Launcher {
         let gpu = hyper30x_gpu::adapter::preferred_gpu();
         let engine =
             crate::engines::chosen(config.engine.as_deref(), gpu.as_ref().map(|g| g.vendor));
-        // `HYPER30X_LAUNCHER_PAGE=motor|mods|progreso|teclas|versiones|config`: opens on
+        // `HYPER30X_LAUNCHER_PAGE=motor|mods|progreso|nuestro|teclas|versiones|config`: opens on
         // that page (for checking the window).
         let (consola, loaded) = crate::consola::load(&config.data_dir);
         let page = match std::env::var("HYPER30X_LAUNCHER_PAGE").as_deref() {
             Ok("motor") => Page::Engine,
             Ok("mods") => Page::Mods,
             Ok("progreso") => Page::Progress,
+            Ok("nuestro") => Page::OurEngine,
             Ok("teclas") => Page::Keys,
             Ok("versiones") => Page::Releases,
             Ok("config" | "ajustes") => Page::Settings,
@@ -1596,6 +1607,7 @@ impl Launcher {
                             Page::Engine => self.engines_page(ui),
                             Page::Mods => self.mods_page(ui),
                             Page::Progress => self.progress_page(ui),
+                            Page::OurEngine => self.our_engine_page(ui),
                             Page::Keys => self.keys(ui),
                             Page::Releases => self.releases(ui),
                             Page::Settings => self.settings(ui),
@@ -1640,12 +1652,17 @@ impl Launcher {
                 );
             });
         });
-        ui.add_space(24.0);
+        ui.add_space(12.0);
+        if theme::discord(ui).clicked() {
+            open_link(DISCORD);
+        }
+        ui.add_space(14.0);
         for (page, name) in [
             (Page::Play, "Jugar"),
             (Page::Engine, "Motor"),
             (Page::Mods, "Mods"),
             (Page::Progress, "Progreso"),
+            (Page::OurEngine, "Nuestro motor"),
             (Page::Keys, "Teclas"),
             (Page::Settings, "Config"),
             (Page::Releases, "Versiones"),
@@ -2806,7 +2823,7 @@ impl Launcher {
                         .on_hover_text(engine.source)
                         .clicked()
                     {
-                        let _ = Command::new("explorer").arg(engine.source).spawn();
+                        open_link(engine.source);
                     }
                 });
             }

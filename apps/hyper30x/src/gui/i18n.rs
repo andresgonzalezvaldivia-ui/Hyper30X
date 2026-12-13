@@ -90,6 +90,12 @@ fn tr_in(lang: Lang, es: &str) -> &str {
     }
 }
 
+/// The English of `es`, if it has one (for the tests of what is shown).
+#[cfg(test)]
+pub fn english(es: &str) -> Option<&'static str> {
+    table().get(es).copied()
+}
+
 /// [`trf`] in `lang`.
 fn trf_in(lang: Lang, template: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     let mut text = tr_in(lang, template).to_owned();
@@ -1083,28 +1089,155 @@ const PAIRS: &[(&str, &str)] = &[
     ),
     // The Mods page and the components.
     ("Mods", "Mods"),
-    (
-        "Cuenta nuestra con la regla de PortWatch, que no sigue a Hyper30X.",
-        "Our own figure by PortWatch's rule; it does not follow Hyper30X.",
-    ),
     ("El que va más lejos: {name}", "The furthest along: {name}"),
     ("Progreso", "Progress"),
-    (
-        "Lo cerca que están los ports de que GTA VI se pueda jugar entero en PC. Se lee de PortWatch VI cada 30 minutos.",
-        "How close the ports are to GTA VI being playable on PC from start to finish. Read from PortWatch VI every 30 minutes.",
-    ),
-    (
-        "PortWatch no sigue a Hyper30X: esta cuenta la hacemos nosotros, con su misma regla y con lo medido en un Ryzen 9 5950X con una RX 6950 XT.",
-        "PortWatch does not follow Hyper30X: this figure is our own, by the same rule and from what was measured on a Ryzen 9 5950X with an RX 6950 XT.",
-    ),
-    ("Iría en el puesto {n}.", "It would be number {n}."),
     ("El que va más lejos", "The furthest along"),
-    (
-        "Los tres primeros, de media: {three}.",
-        "The first three, on average: {three}.",
-    ),
-    ("En una semana: {gained}.", "In a week: {gained}."),
     ("Clasificación", "Ranking"),
+    (
+        "Al 30 % ya se puede jugar. De ahí al 100 cuenta lo bien que va: los FPS, lo que se parece a la consola y la memoria que pide.",
+        "At 30% it can be played. From there to 100 it is how well it runs: the FPS, how close it looks to the console and the memory it needs.",
+    ),
+    ("imagen {n} %", "picture {n}%"),
+    ("{n} GB de vídeo", "{n} GB of VRAM"),
+    ("{n} GB de RAM", "{n} GB of RAM"),
+    ("con trazado de rayos", "with ray tracing"),
+    ("sin trazado de rayos", "without ray tracing"),
+    ("{n} jugadores", "{n} players"),
+    (
+        "{name} va el primero. Lo han probado {n} jugadores.",
+        "{name} is in front. {n} players have tried it.",
+    ),
+    (
+        "Cómo van los motores de GTA VI en PC, según los jugadores que los prueban en PortWatch VI. Se lee cada 30 minutos.",
+        "How the GTA VI engines are doing on PC, by the players who try them on PortWatch VI. Read every 30 minutes.",
+    ),
+    (
+        "{n} jugadores han probado algún motor. Un motor sale aquí cuando lo han probado {enough}.",
+        "{n} players have tried an engine. An engine shows here once {enough} have tried it.",
+    ),
+    ("Nuestro motor", "Our engine"),
+    (
+        "Cómo va Hyper30X: lo que ya funciona, lo que está en pruebas y lo que falta.",
+        "How Hyper30X is doing: what already works, what is being tried and what is missing.",
+    ),
+    (
+        "No es la nota de PortWatch: esa la ponen los jugadores, y a Hyper30X todavía no lo han probado allí.",
+        "This is not PortWatch's score: the players give that one, and they have not tried Hyper30X there yet.",
+    ),
+    (
+        "En el mismo sitio de la ciudad, Series S a 1080p, en un Ryzen 9 5950X con una RX 6950 XT y 32 GB.",
+        "In the same spot of the city, Series S at 1080p, on a Ryzen 9 5950X with an RX 6950 XT and 32 GB.",
+    ),
+    ("Hecho", "Done"),
+    ("En pruebas", "Being tried"),
+    ("Falta", "Missing"),
+    ("{done} de {all}", "{done} of {all}"),
+    ("cosas hechas", "things done"),
+    ("{n} hechas", "{n} done"),
+    ("{n} en pruebas", "{n} being tried"),
+    ("{n} por hacer", "{n} to do"),
+    ("FPS medidos", "FPS measured"),
+    (
+        "De qué motor nace cada uno",
+        "The engine each one starts from",
+    ),
+    ("En PortWatch", "On PortWatch"),
+    ("{score}, puesto {n}", "{score}, number {n}"),
+    ("nace de {name}", "starts from {name}"),
+    ("El lanzador", "The launcher"),
+    ("El programa del juego corre.", "The game's program runs."),
+    (
+        "Los logos y la pantalla de carga.",
+        "The logos and the loading screen.",
+    ),
+    ("Se llega y responde.", "It is reached and it answers."),
+    (
+        "La partida carga y la ciudad se dibuja.",
+        "The save loads and the city is drawn.",
+    ),
+    (
+        "Nueve minutos andando por la ciudad, en una RX 6950 XT.",
+        "Nine minutes walking about the city, on an RX 6950 XT.",
+    ),
+    ("30 FPS en la calle", "30 FPS in the street"),
+    (
+        "32 de mediana, en Series S a 1080p.",
+        "A median of 32, on Series S at 1080p.",
+    ),
+    ("Fluido", "Smooth"),
+    (
+        "Sin Hilos extra, un frame igual que el siguiente.",
+        "Without Extra threads, each frame takes as long as the next.",
+    ),
+    (
+        "De 34 a 39 FPS, pero a veces a tirones.",
+        "From 34 to 39 FPS, but uneven at times.",
+    ),
+    (
+        "Que la gráfica no se cuelgue",
+        "The graphics card not hanging",
+    ),
+    (
+        "Pasó una vez en las pruebas. No se ha repetido y no sabemos por qué fue.",
+        "It happened once in the trials. It has not come back and we do not know why it was.",
+    ),
+    ("Series X a 30 FPS", "Series X at 30 FPS"),
+    ("Sin medir todavía.", "Not measured yet."),
+    ("La historia entera", "The whole story"),
+    (
+        "Nadie la ha terminado con este motor.",
+        "Nobody has finished it with this engine.",
+    ),
+    ("Compilado", "Built"),
+    (
+        "Arranca su programa y pasa sus pruebas.",
+        "Its program starts and it passes its tests.",
+    ),
+    ("Jugar en una GeForce", "Playing on a GeForce"),
+    (
+        "Aún no lo hemos probado en ninguna.",
+        "We have not tried it on one yet.",
+    ),
+    (
+        "Todo con el mando, también encima del juego.",
+        "Everything with the controller, over the game too.",
+    ),
+    ("Diez motores", "Ten engines"),
+    (
+        "Se cambia de uno a otro en Motor.",
+        "Change from one to another on the Engine page.",
+    ),
+    ("Descargar mods", "Downloading mods"),
+    (
+        "Bajan de la página de su autor y se instalan solos.",
+        "They come from their author's page and install themselves.",
+    ),
+    ("Jugar con mods", "Playing with mods"),
+    (
+        "Se cargan varios a la vez; falta probarlos jugando.",
+        "Several load at once; they are yet to be tried in the game.",
+    ),
+    ("Cooperativo de 4", "Co-op for 4"),
+    (
+        "Con su propio botón; falta probarlo.",
+        "With a button of its own; yet to be tried.",
+    ),
+    (
+        "Entrar con Discord o Google",
+        "Signing in with Discord or Google",
+    ),
+    ("Hecho; falta encenderlo.", "Made; yet to be turned on."),
+    ("Hyper AMD con Hilos extra", "Hyper AMD with Extra threads"),
+    (
+        "larp 1.3.1, del que nace",
+        "larp 1.3.1, which it starts from",
+    ),
+    ("larp, de LarpCity", "larp, by LarpCity"),
+    ("vodka, de skuza", "vodka, by skuza"),
+    (
+        "Abre el Discord de Hyper30X en tu navegador",
+        "Opens Hyper30X's Discord in your browser",
+    ),
     ("Novedades (en inglés)", "News"),
     ("Hecho por 4lwayz", "Made by 4lwayz"),
     ("Abrir la página", "Open the site"),
@@ -1129,8 +1262,6 @@ const PAIRS: &[(&str, &str)] = &[
     ("En el mundo", "In the world"),
     ("Jugable", "Playable"),
     ("Completo", "Complete"),
-    ("Historia", "Story"),
-    ("Estabilidad", "Stability"),
     ("Descargar", "Download"),
     ("Encender", "Turn on"),
     ("Apagar", "Turn off"),

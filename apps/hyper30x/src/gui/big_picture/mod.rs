@@ -121,6 +121,8 @@ pub(super) struct State {
     settings: settings::SettingsState,
     /// Mods' own state.
     mods: mods::ModsState,
+    /// Progreso is on its second tab, Nuestro motor.
+    our_engine: bool,
     /// A page is writing with the keyboard: Enter accepts, Space and the
     /// letters write (into `typed`).
     typing: bool,
@@ -220,7 +222,7 @@ impl State {
             dialog: None,
             terminal: example_terminal(),
             home: nav::HomeFocus::start(nav::HomeCounts {
-                top: 1 + home::BUTTONS.len(),
+                top: home::TOP,
                 row: 0,
                 cards: 4,
             }),
@@ -236,6 +238,7 @@ impl State {
             captures: captures::CapturesState::default(),
             settings: settings::SettingsState::default(),
             mods: mods::ModsState::default(),
+            our_engine: std::env::var("HYPER30X_BIG_PAGE").as_deref() == Ok("nuestro"),
             typing: false,
             typed: Vec::new(),
             // `HYPER30X_BIG_PAGE=guia`: open with the guide over the home (for
@@ -1168,7 +1171,7 @@ pub(super) fn look_only() -> bool {
     *ON.get_or_init(|| std::env::var_os("HYPER30X_BIG_LOOK").is_some_and(|v| v == "1"))
 }
 
-/// `HYPER30X_BIG_PAGE=juegos|buscar|perfil|logros|capturas|ajustes|controles|mods|progreso|juego|preparar|guia`:
+/// `HYPER30X_BIG_PAGE=juegos|buscar|perfil|logros|capturas|ajustes|controles|mods|progreso|nuestro|juego|preparar|guia`:
 /// Big Picture opens on that page (for checking it), else on the home.
 fn first_page() -> Screen {
     match std::env::var("HYPER30X_BIG_PAGE").as_deref() {
@@ -1180,7 +1183,7 @@ fn first_page() -> Screen {
         Ok("ajustes") => Screen::Settings,
         Ok("controles") => Screen::Controls,
         Ok("mods") => Screen::Mods,
-        Ok("progreso") => Screen::Progress,
+        Ok("progreso" | "nuestro") => Screen::Progress,
         // The page of the game last played (with the terminal over it).
         Ok("juego" | "preparar") => Screen::Game,
         _ => Screen::Home,
@@ -1262,6 +1265,24 @@ fn top_bar(painter: &egui::Painter, rect: Rect, s: f32, connected: bool) {
         4.0 * s,
         if connected { OK } else { SUBTLE },
     );
+}
+
+/// A card with the focus, and the tab on show.
+const CARD_FOCUS: Color32 = Color32::from_rgb(0x2C, 0x2F, 0x36);
+
+/// A page's tabs in a line from `at`, for a window `h` high; LB and RB move
+/// between them.
+fn tabs(painter: &egui::Painter, mut at: Pos2, h: f32, names: &[&str], on: usize) {
+    for (i, name) in names.iter().enumerate() {
+        let color = if i == on { TEXT } else { MUTED };
+        let text = painter.layout_no_wrap(tr(name).to_owned(), theme::regular(0.018 * h), color);
+        let pill = Rect::from_min_size(at, text.size() + vec2(0.036 * h, 0.014 * h));
+        if i == on {
+            painter.rect_filled(pill, CornerRadius::same(12), CARD_FOCUS);
+        }
+        painter.galley(pill.min + vec2(0.018 * h, 0.007 * h), text, color);
+        at.x = pill.right() + 0.01 * h;
+    }
 }
 
 /// The buttons at the bottom and what they do: the controller's when one

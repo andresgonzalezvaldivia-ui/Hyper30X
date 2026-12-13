@@ -174,9 +174,14 @@ En la ventana de escritorio:
   cargan; se pueden usar varios a la vez, y apagar o quitar cada uno.
   [4PlayersCoop](https://github.com/vyksav/4PlayersCoop) trae su propio motor
   y se juega con su botón. Ninguno viene en el paquete.
-- **Progreso**: cómo van los motores de PC según
-  [portwatch-vi.xyz](https://portwatch-vi.xyz/), al día cada 30 minutos. El
-  número de Hyper30X es una estimación nuestra.
+- **Progreso**: cómo van los motores de PC según los jugadores que los prueban
+  en [portwatch-vi.xyz](https://portwatch-vi.xyz/), al día cada 30 minutos:
+  su nota, sus FPS, lo que se parecen a la consola y la memoria que piden.
+- **Nuestro motor**: cómo va Hyper30X: lo que ya funciona, lo que está en
+  pruebas, lo que falta y los FPS medidos. En Big Picture es la segunda
+  pestaña de Progreso.
+- **Discord**, arriba a la izquierda (y en el inicio de Big Picture): abre
+  [el nuestro](https://discord.gg/h84PqsR6qZ) en tu navegador.
 - **Teclas**: como el mando de Xbox. Arriba, el mando dibujado (se ilumina el
   control que miras o cambias); debajo, una fila por control (A, B, X, Y,
   gatillos, parachoques, cruceta, sticks, Vista y Menú) con la tecla o el

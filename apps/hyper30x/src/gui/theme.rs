@@ -358,6 +358,53 @@ pub fn secondary(text: &str) -> egui::Button<'static> {
         .min_size(vec2(0.0, 30.0))
 }
 
+/// The colour of what opens Discord.
+pub const CHAT: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
+
+/// A speech bubble with two dots in `rect` (a square), in `color`; the dots
+/// in `behind`.
+pub fn paint_bubble(painter: &egui::Painter, rect: Rect, color: Color32, behind: Color32) {
+    let side = rect.width();
+    let at = |x: f32, y: f32| rect.min + vec2(x * side, y * side);
+    let body = Rect::from_min_max(at(0.06, 0.14), at(0.94, 0.74));
+    painter.rect_filled(body, CornerRadius::same((0.2 * side) as u8), color);
+    painter.add(egui::Shape::convex_polygon(
+        vec![at(0.24, 0.7), at(0.56, 0.7), at(0.24, 0.96)],
+        color,
+        Stroke::NONE,
+    ));
+    for x in [0.34, 0.66] {
+        painter.circle_filled(at(x, 0.44), 0.085 * side, behind);
+    }
+}
+
+/// The button that opens Hyper30X's Discord, as wide as its place.
+pub fn discord(ui: &mut egui::Ui) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+    let fill = if response.hovered() {
+        mix(CHAT, Color32::WHITE, 0.12)
+    } else {
+        CHAT
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(5), fill);
+    let icon = Rect::from_center_size(
+        Pos2::new(rect.left() + 21.0, rect.center().y),
+        Vec2::splat(18.0),
+    );
+    paint_bubble(painter, icon, Color32::WHITE, fill);
+    painter.text(
+        Pos2::new(icon.right() + 9.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        "Discord",
+        semibold(14.5),
+        Color32::WHITE,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr("Abre el Discord de Hyper30X en tu navegador"))
+}
+
 /// How much of something is done (0 to 1), as a bar.
 pub fn progress(ui: &mut egui::Ui, done: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(110.0, 6.0), Sense::hover());

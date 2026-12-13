@@ -2,7 +2,7 @@
 //!
 //! - The chosen game's own 1920x1080 picture fills the screen. Two flat
 //!   dark layers lower down keep the text readable.
-//! - The top bar holds the profile (picture, name, points), the round
+//! - The top bar holds the profile (picture, name, points), Discord, the round
 //!   buttons (Mis juegos, Logros, Capturas, Mods, Progreso, Buscar,
 //!   Ajustes), the
 //!   controller, its battery and the time.
@@ -21,6 +21,7 @@ use super::super::gamepad::{Battery, Press};
 use super::super::i18n::{tr, trf};
 use super::super::sounds::Sound;
 use super::super::theme::{self, ACCENT, MUTED, OK, TEXT, WARNING, mix};
+use super::super::{DISCORD, open_link};
 use super::icons::{self, Icon};
 use super::motion::{self, Spot};
 use super::nav::{self, HomeCounts, HomeFocus, Zone};
@@ -39,6 +40,8 @@ pub(super) const BUTTONS: [(Icon, Screen); 7] = [
     (Icon::Search, Screen::Search),
     (Icon::Gear, Screen::Settings),
 ];
+/// What has the focus in the top bar: the profile, Discord and the buttons.
+pub(super) const TOP: usize = 2 + BUTTONS.len();
 /// How long the background takes to change to another game's.
 const FADE: Duration = Duration::from_millis(200);
 /// Behind everything when a game has no picture.
@@ -241,7 +244,8 @@ impl Launcher {
         match focus.zone {
             Zone::Top => match focus.top {
                 0 => self.big.open(Screen::Player),
-                i => self.big.open(BUTTONS[i - 1].1),
+                1 => open_link(DISCORD),
+                i => self.big.open(BUTTONS[i - 2].1),
             },
             Zone::Row => {
                 if let Some(&title_id) = games.get(focus.row) {
@@ -271,7 +275,7 @@ impl Launcher {
     ) {
         let games = self.row_games();
         let counts = HomeCounts {
-            top: 1 + BUTTONS.len(),
+            top: TOP,
             row: games.len(),
             cards: CARDS.len(),
         };
@@ -325,16 +329,16 @@ impl Launcher {
                 .aim(circle(avatar.center(), avatar.width() / 2.0), now);
         }
         let name_x = avatar.right() + 0.012 * w;
-        ui.painter().text(
+        let name = ui.painter().text(
             Pos2::new(name_x, cy - 0.002 * h),
             Align2::LEFT_BOTTOM,
-            &self.consola.player.nombre,
+            nav::ellipsize(&self.consola.player.nombre, 20),
             theme::semibold(0.021 * h),
             TEXT,
         );
         let trophy = Rect::from_min_size(Pos2::new(name_x, cy + 0.004 * h), Vec2::splat(0.019 * h));
         icons::paint(ui.painter(), trophy, Icon::Trophy, MUTED);
-        ui.painter().text(
+        let points = ui.painter().text(
             Pos2::new(trophy.right() + 0.004 * w, trophy.center().y),
             Align2::LEFT_CENTER,
             self.consola.total_points().to_string(),
@@ -342,13 +346,42 @@ impl Launcher {
             MUTED,
         );
         let radius = 0.027 * h;
+        // Discord, beside the profile.
+        let after = name.right().max(points.right()) + 0.014 * w;
+        let word =
+            ui.painter()
+                .layout_no_wrap("Discord".to_owned(), theme::semibold(0.018 * h), TEXT);
+        let (side, pad) = (0.023 * h, 0.014 * h);
+        let pill = Rect::from_min_max(
+            Pos2::new(after, cy - 0.021 * h),
+            Pos2::new(after + 2.6 * pad + side + word.size().x, cy + 0.021 * h),
+        );
+        if self.home_spot(ui, pill, (Zone::Top, 1), quiet) {
+            chosen = Some(self.big.home);
+        }
+        let round = pill.height() / 2.0;
+        ui.painter()
+            .rect_filled(pill, CornerRadius::same(round as u8), theme::CHAT);
+        let bubble = Rect::from_min_size(
+            Pos2::new(pill.left() + pad, cy - side / 2.0),
+            Vec2::splat(side),
+        );
+        theme::paint_bubble(ui.painter(), bubble, Color32::WHITE, theme::CHAT);
+        let at = Pos2::new(bubble.right() + 0.6 * pad, cy - word.size().y / 2.0);
+        ui.painter().galley(at, word, Color32::WHITE);
+        let focus = self.big.home;
+        if focus.zone == Zone::Top && focus.top == 1 {
+            let rect = pill.expand(ring * 1.1);
+            let round = rect.height() / 2.0;
+            self.big.aim(Spot { rect, round }, now);
+        }
         for (i, &(icon, _)) in BUTTONS.iter().enumerate() {
             let center = Pos2::new(
                 rect.center().x + (i as f32 - (BUTTONS.len() - 1) as f32 / 2.0) * 0.0456 * w,
                 cy,
             );
             let spot = Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-            if self.home_spot(ui, spot, (Zone::Top, i + 1), quiet) {
+            if self.home_spot(ui, spot, (Zone::Top, i + 2), quiet) {
                 chosen = Some(self.big.home);
             }
             icons::in_circle(
@@ -360,7 +393,7 @@ impl Launcher {
                 TEXT,
             );
             let focus = self.big.home;
-            if focus.zone == Zone::Top && focus.top == i + 1 {
+            if focus.zone == Zone::Top && focus.top == i + 2 {
                 self.big.aim(circle(center, radius), now);
             }
         }

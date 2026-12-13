@@ -10,13 +10,12 @@ use super::super::gamepad::Press;
 use super::super::i18n::{tr, trf};
 use super::super::theme::{self, MUTED, OK, SUBTLE, TEXT, WARNING};
 use super::motion::Spot;
-use super::{Launcher, accent_of, clock, dialog, hints, page_time};
+use super::{CARD_FOCUS, Launcher, accent_of, clock, dialog, hints, page_time, tabs};
 use crate::extras::{Extra, KITS, MODS};
 
 /// The tabs, LB and RB move between them.
 const TABS: [(&str, &[Extra]); 2] = [("Mods", MODS), ("Componentes", KITS)];
 const CARD: Color32 = Color32::from_rgb(0x1E, 0x20, 0x24);
-const CARD_FOCUS: Color32 = Color32::from_rgb(0x2C, 0x2F, 0x36);
 
 /// The page's own state, kept while Big Picture is open.
 #[derive(Debug, Default)]
@@ -163,25 +162,9 @@ impl Launcher {
             TEXT,
         );
         // The tabs, and whether the engine chosen loads them.
-        let mut x = rect.left() + margin;
-        for (i, (label, _)) in TABS.iter().enumerate() {
-            let text =
-                painter.layout_no_wrap(tr(label).to_owned(), theme::regular(0.018 * h), TEXT);
-            let pill = Rect::from_min_size(
-                Pos2::new(x, rect.top() + 0.105 * h),
-                text.size() + vec2(0.036 * h, 0.014 * h),
-            );
-            let selected = self.big.mods.tab == i;
-            if selected {
-                painter.rect_filled(pill, CornerRadius::same(12), CARD_FOCUS);
-            }
-            painter.galley(
-                pill.min + vec2(0.018 * h, 0.007 * h),
-                text,
-                if selected { TEXT } else { MUTED },
-            );
-            x = pill.right() + 0.01 * h;
-        }
+        let names = TABS.map(|(name, _)| name);
+        let at = Pos2::new(rect.left() + margin, rect.top() + 0.105 * h);
+        tabs(&painter, at, h, &names, self.big.mods.tab);
         if self.big.mods.tab == 0 {
             let (text, color) = if self.engine.mods {
                 ("{name} carga los mods encendidos al jugar", MUTED)

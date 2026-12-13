@@ -1,8 +1,8 @@
-//! The Progreso page: how far the PC ports of the game have come, and
-//! Hyper30X among them (`crate::portwatch`). What it shows and how it is
-//! drawn is shared with Big Picture's.
+//! The Progreso page: how far the PC ports of the game have come, as the
+//! players of PortWatch VI score them (`crate::portwatch`). Hyper30X's own is
+//! the next page's (`our_engine_page`). What it shows and how it is drawn is
+//! shared with Big Picture's.
 
-use std::process::Command;
 use std::time::SystemTime;
 
 use eframe::egui::{
@@ -11,12 +11,15 @@ use eframe::egui::{
 
 use super::i18n::{self, tr, trf};
 use super::theme::{self, ACCENT, BORDER, MUTED, RAISED, SUBTLE, TEXT, mix};
-use super::{Launcher, extras_page};
+use super::{Launcher, extras_page, open_link};
 use crate::consola::when;
-use crate::portwatch::{self, Board, HYPER, STEPS, Watch};
+use crate::portwatch::{self, Port, STEPS, Watch};
 
-/// The ports the page ranks.
+/// The ports the page ranks: as many as the site's first page.
 const SHOWN: usize = 10;
+/// What the score means, under the first one's.
+pub(super) const MEANING: &str = "Al 30 % ya se puede jugar. De ahí al 100 cuenta lo bien que va: \
+                                  los FPS, lo que se parece a la consola y la memoria que pide.";
 
 /// A score, as the language writes it: "91,3 %", "91.3%".
 pub(super) fn percent(score: f32) -> String {
@@ -26,58 +29,74 @@ pub(super) fn percent(score: f32) -> String {
     }
 }
 
-/// A line of the ranking.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Line {
-    pub place: usize,
-    pub name: String,
-    /// Its cards, and its frames a second when the site gives them.
-    pub detail: String,
-    pub score: f32,
-    /// It is Hyper30X.
-    pub ours: bool,
+/// A count with its thousands apart: "4.889", "4,889".
+pub(super) fn thousands(count: u64) -> String {
+    let point = match i18n::current() {
+        i18n::Lang::Es => '.',
+        i18n::Lang::En => ',',
+    };
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(point);
+        }
+        out.push(digit);
+    }
+    out
 }
 
-/// The first `shown` lines of the ranking with Hyper30X in its place, or
-/// after them when it is further down.
-pub(super) fn ranking(board: &Board, shown: usize) -> Vec<Line> {
-    let detail = |cards: &str, fps: f32| {
-        let fps = (fps > 0.0).then(|| format!("{fps:.0} FPS"));
-        let cards = (!cards.is_empty()).then(|| cards.to_owned());
-        [cards, fps]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" · ")
-    };
-    let ours = Line {
-        place: board.place(HYPER.score()),
-        name: "Hyper30X".to_owned(),
-        detail: detail("AMD, NVIDIA", HYPER.fps as f32),
-        score: HYPER.score(),
-        ours: true,
-    };
-    let mut lines: Vec<Line> = board
-        .ports
-        .iter()
-        .enumerate()
-        .map(|(i, port)| Line {
-            place: i + 1 + usize::from(i + 1 >= ours.place),
-            name: port.name.clone(),
-            detail: detail(&port.cards.join(", "), port.fps),
-            score: port.score,
-            ours: false,
-        })
-        .collect();
-    lines.insert(ours.place - 1, ours.clone());
-    let last = lines.iter().position(|line| line.ours).unwrap_or(0);
-    if last >= shown {
-        lines.truncate(shown - 1);
-        lines.push(ours);
-    } else {
-        lines.truncate(shown);
+/// How a port plays, in a few words: its frames a second, its picture, and
+/// (when `whole`) the memory it needs; or how far it gets.
+pub(super) fn plays(port: &Port, whole: bool) -> String {
+    let (name, at) = STEPS[port.reached];
+    if at < 30.0 {
+        return tr(name).to_owned();
     }
-    lines
+    let mut parts = vec![format!("{:.0} FPS", port.fps)];
+    let picture = format!("{:.0}", port.picture * 100.0);
+    parts.push(trf("imagen {n} %", &[("n", &picture)]));
+    if whole {
+        for (gigabytes, of) in [
+            (port.video, "{n} GB de vídeo"),
+            (port.memory, "{n} GB de RAM"),
+        ] {
+            if gigabytes > 0.0 {
+                parts.push(trf(of, &[("n", &format!("{gigabytes:.0}"))]));
+            }
+        }
+    }
+    parts.join(" · ")
+}
+
+/// How it was tried: with ray tracing or not, on what cards, by how many.
+fn tried(port: &Port) -> String {
+    let rays = if port.rays {
+        "con trazado de rayos"
+    } else {
+        "sin trazado de rayos"
+    };
+    let mut parts = vec![tr(rays).to_owned()];
+    if !port.cards.is_empty() {
+        parts.push(port.cards.join(", "));
+    }
+    let players = thousands(port.testers);
+    parts.push(trf("{n} jugadores", &[("n", &players)]));
+    parts.join(" · ")
+}
+
+/// Who makes a port, by where its source is.
+fn maker(port: &Port) -> &str {
+    port.repo.split('/').next().unwrap_or_default()
+}
+
+/// The first of the race, in words.
+pub(super) fn leader(port: &Port) -> String {
+    let players = thousands(port.testers);
+    trf(
+        "{name} va el primero. Lo han probado {n} jugadores.",
+        &[("name", &port.name), ("n", &players)],
+    )
 }
 
 /// When what is on show was read, or why there is nothing.
@@ -106,14 +125,6 @@ pub(super) fn read_when(watch: &Watch) -> String {
         }
         _ => read.unwrap_or_default(),
     }
-}
-
-/// The mean of the best three, in words.
-pub(super) fn three(board: &Board) -> String {
-    trf(
-        "Los tres primeros, de media: {three}.",
-        &[("three", &percent(board.three))],
-    )
 }
 
 /// A part done, as a bar: `done` from 0 to 1.
@@ -185,71 +196,45 @@ fn named(spans: &[(f32, f32)], reached: usize, gap: f32) -> Vec<usize> {
 }
 
 impl Launcher {
-    /// Progreso: Hyper30X's way, the best port, the ranking and the news.
+    /// Progreso: the first of the race, what its score means, the race and
+    /// the news.
     pub(super) fn progress_page(&mut self, ui: &mut egui::Ui) {
         theme::header(
             ui,
             "Progreso",
-            "Lo cerca que están los ports de que GTA VI se pueda jugar entero en PC. Se lee de \
-             PortWatch VI cada 30 minutos.",
+            "Cómo van los motores de GTA VI en PC, según los jugadores que los prueban en \
+             PortWatch VI. Se lee cada 30 minutos.",
         );
-        theme::section(ui, "Hyper30X", |ui| {
-            hero(ui, HYPER.score());
-            let parts = HYPER.parts();
-            ui.columns(parts.len(), |columns| {
-                for (column, (name, done, _)) in columns.iter_mut().zip(parts) {
-                    column.label(
-                        RichText::new(tr(name))
-                            .font(theme::regular(12.5))
-                            .color(MUTED),
-                    );
-                    let (bar, _) = column
-                        .allocate_exact_size(vec2(column.available_width(), 6.0), Sense::hover());
-                    paint_bar(column.painter(), bar, done as f32, ACCENT);
-                    column.label(
-                        RichText::new(percent(100.0 * done as f32))
-                            .font(theme::regular(12.5))
-                            .color(TEXT),
-                    );
-                }
-            });
-            ui.add_space(8.0);
-            let place = self.watch.board().map(|board| board.place(HYPER.score()));
-            let mut note = tr(
-                "PortWatch no sigue a Hyper30X: esta cuenta la hacemos nosotros, con su misma \
-                 regla y con lo medido en un Ryzen 9 5950X con una RX 6950 XT.",
-            )
-            .to_owned();
-            if let Some(place) = place {
-                note.push(' ');
-                note.push_str(&trf("Iría en el puesto {n}.", &[("n", &place)]));
-            }
-            ui.label(RichText::new(note).font(theme::regular(12.5)).color(MUTED));
-            ui.add_space(10.0);
-        });
         if let Some(board) = self.watch.board() {
-            theme::section(ui, "El que va más lejos", |ui| {
-                hero(ui, board.best());
-                let name = board.ports.first().map_or("", |port| port.name.as_str());
-                let mut line = format!("{name}. {}", three(board));
-                if let Some(gained) = board.gained(7).filter(|gained| *gained > 0.0) {
-                    line.push(' ');
-                    let gained = format!("+{}", percent(gained));
-                    line.push_str(&trf("En una semana: {gained}.", &[("gained", &gained)]));
-                }
-                ui.label(RichText::new(line).font(theme::regular(12.5)).color(MUTED));
-                ui.add_space(10.0);
-            });
+            if let Some(first) = board.ports.first() {
+                theme::section(ui, "El que va más lejos", |ui| {
+                    hero(ui, first.score);
+                    for text in [leader(first).as_str(), tr(MEANING)] {
+                        ui.label(RichText::new(text).font(theme::regular(12.5)).color(MUTED));
+                    }
+                    ui.add_space(10.0);
+                });
+            }
             theme::section(ui, "Clasificación", |ui| {
-                for (i, line) in ranking(board, SHOWN).iter().enumerate() {
-                    ranked(ui, i == 0, line);
+                for (i, port) in board.ports.iter().take(SHOWN).enumerate() {
+                    ranked(ui, i + 1, port);
                 }
             });
-            theme::section(ui, "Novedades (en inglés)", |ui| {
-                for (i, told) in board.news.iter().take(6).enumerate() {
-                    theme::row(ui, i == 0, &told.text, Some(&told.date), |_| {});
-                }
-            });
+            ui.add_space(6.0);
+            let (players, enough) = (thousands(board.testers), portwatch::ENOUGH);
+            let note = trf(
+                "{n} jugadores han probado algún motor. Un motor sale aquí cuando lo han \
+                 probado {enough}.",
+                &[("n", &players), ("enough", &enough)],
+            );
+            ui.label(RichText::new(note).font(theme::regular(12.5)).color(SUBTLE));
+            if !board.news.is_empty() {
+                theme::section(ui, "Novedades (en inglés)", |ui| {
+                    for (i, told) in board.news.iter().take(6).enumerate() {
+                        theme::row(ui, i == 0, &told.text, Some(&told.date), |_| {});
+                    }
+                });
+            }
         }
         theme::section(ui, "PortWatch VI", |ui| {
             let mut again = false;
@@ -257,7 +242,7 @@ impl Launcher {
             let free = !self.watch.coming();
             theme::row(ui, true, "Hecho por 4lwayz", Some(&detail), |ui| {
                 if ui.add(theme::secondary("Abrir la página")).clicked() {
-                    let _ = Command::new("explorer").arg(portwatch::SITE).spawn();
+                    open_link(portwatch::SITE);
                 }
                 again = ui
                     .add_enabled(free, theme::secondary("Leer ahora"))
@@ -285,52 +270,57 @@ fn hero(ui: &mut egui::Ui, score: f32) {
     ui.add_space(8.0);
 }
 
-/// A line of the ranking: Hyper30X's bar in the accent, the rest grey.
-fn ranked(ui: &mut egui::Ui, first: bool, line: &Line) {
-    if !first {
+/// A port of the race: its place, its name and its score, its bar, and how
+/// it plays.
+fn ranked(ui: &mut egui::Ui, place: usize, port: &Port) {
+    if place > 1 {
         theme::divider(ui);
     }
-    ui.add_space(7.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
-        let (place, _) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::hover());
+        let (at, _) = ui.allocate_exact_size(vec2(16.0, 20.0), Sense::hover());
         ui.painter().text(
-            place.right_center(),
+            at.right_center(),
             Align2::RIGHT_CENTER,
-            line.place,
+            place,
             theme::regular(13.0),
             SUBTLE,
         );
         ui.add_space(6.0);
-        let font = if line.ours {
-            theme::semibold(14.5)
-        } else {
-            theme::regular(14.5)
-        };
-        ui.label(RichText::new(&line.name).font(font).color(TEXT));
         ui.label(
-            RichText::new(&line.detail)
+            RichText::new(&port.name)
+                .font(theme::semibold(14.5))
+                .color(TEXT),
+        );
+        ui.label(
+            RichText::new(maker(port))
                 .font(theme::regular(12.5))
-                .color(MUTED),
+                .color(SUBTLE),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let (score, _) = ui.allocate_exact_size(vec2(58.0, 20.0), Sense::hover());
-            ui.painter().text(
-                score.right_center(),
-                Align2::RIGHT_CENTER,
-                percent(line.score),
-                theme::semibold(13.5),
-                TEXT,
+            ui.label(
+                RichText::new(percent(port.score))
+                    .font(theme::semibold(14.5))
+                    .color(TEXT),
             );
-            let (bar, _) = ui.allocate_exact_size(vec2(220.0, 8.0), Sense::hover());
-            paint_bar(ui.painter(), bar, line.score / 100.0, bar_color(line.ours));
         });
     });
-    ui.add_space(7.0);
+    ui.add_space(4.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    let bar = Rect::from_min_max(rect.min + vec2(30.0, 0.0), rect.max);
+    paint_bar(ui.painter(), bar, port.score / 100.0, bar_color(place == 1));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(30.0);
+        let how = format!("{} · {}", plays(port, true), tried(port));
+        ui.label(RichText::new(how).font(theme::regular(12.5)).color(MUTED));
+    });
+    ui.add_space(8.0);
 }
 
-/// The colour of a bar of the ranking.
-pub(super) fn bar_color(ours: bool) -> Color32 {
-    if ours {
+/// The colour of a bar: the one the page is about, or one to compare it with.
+pub(super) fn bar_color(main: bool) -> Color32 {
+    if main {
         ACCENT
     } else {
         mix(BORDER, MUTED, 0.55)
@@ -341,36 +331,68 @@ pub(super) fn bar_color(ours: bool) -> Color32 {
 mod tests {
     use super::*;
 
-    fn board(scores: &[f32]) -> Board {
-        let efforts: Vec<String> = scores
-            .iter()
-            .enumerate()
-            .map(|(i, score)| {
-                format!(
-                    r#"{{"name": "P{i}", "manualScore": {score}, "gpu": ["AMD"], "gta": {{"fps": {i}}}}}"#
-                )
-            })
-            .collect();
-        portwatch::read(&format!(r#"{{"efforts": [{}]}}"#, efforts.join(","))).unwrap()
-    }
-
-    fn names(lines: &[Line]) -> Vec<(usize, &str)> {
-        lines
-            .iter()
-            .map(|line| (line.place, line.name.as_str()))
-            .collect()
+    fn port() -> Port {
+        Port {
+            name: "vodka".to_owned(),
+            repo: "skuza-oss/vodka".to_owned(),
+            score: 93.8,
+            reached: 5,
+            rays: false,
+            testers: 1274,
+            fps: 33.2,
+            picture: 0.78,
+            video: 8.0,
+            memory: 11.0,
+            cards: vec!["NVIDIA"],
+        }
     }
 
     #[test]
-    fn hyper_is_in_its_place_among_the_ports() {
-        let lines = ranking(&board(&[90.0, 80.0, 60.0, 50.0]), 4);
+    fn a_port_is_told_in_a_line() {
+        let port = port();
         assert_eq!(
-            names(&lines),
-            [(1, "P0"), (2, "P1"), (3, "Hyper30X"), (4, "P2")]
+            plays(&port, true),
+            "33 FPS · imagen 78 % · 8 GB de vídeo · 11 GB de RAM"
         );
-        assert!(lines[2].ours && !lines[1].ours);
-        assert_eq!(lines[0].detail, "AMD");
-        assert_eq!(lines[1].detail, "AMD · 1 FPS");
+        assert_eq!(plays(&port, false), "33 FPS · imagen 78 %");
+        assert_eq!(
+            tried(&port),
+            "sin trazado de rayos · NVIDIA · 1.274 jugadores"
+        );
+        assert_eq!(maker(&port), "skuza-oss");
+        assert_eq!(
+            leader(&port),
+            "vodka va el primero. Lo han probado 1.274 jugadores."
+        );
+    }
+
+    #[test]
+    fn what_is_not_known_is_not_told() {
+        let port = Port {
+            repo: String::new(),
+            rays: true,
+            video: 0.0,
+            cards: Vec::new(),
+            ..port()
+        };
+        assert_eq!(plays(&port, true), "33 FPS · imagen 78 % · 11 GB de RAM");
+        assert_eq!(tried(&port), "con trazado de rayos · 1.274 jugadores");
+        assert_eq!(maker(&port), "");
+        // Before it can be played there is only how far it gets.
+        let port = Port { reached: 2, ..port };
+        assert_eq!(plays(&port, true), "Primera imagen");
+    }
+
+    #[test]
+    fn counts_are_easy_to_read() {
+        for (count, told) in [
+            (0, "0"),
+            (274, "274"),
+            (4889, "4.889"),
+            (1_234_567, "1.234.567"),
+        ] {
+            assert_eq!(thousands(count), told);
+        }
     }
 
     #[test]
@@ -383,17 +405,5 @@ mod tests {
         assert_eq!(named(&tight, 2, 10.0), [2, 3]);
         assert_eq!(named(&tight, 0, 10.0), [1, 3]);
         assert_eq!(named(&tight, 3, 10.0), [1, 3]);
-    }
-
-    #[test]
-    fn further_down_it_goes_after_the_ones_shown() {
-        let lines = ranking(&board(&[90.0, 89.0, 88.0, 87.0, 86.0]), 4);
-        assert_eq!(
-            names(&lines),
-            [(1, "P0"), (2, "P1"), (3, "P2"), (6, "Hyper30X")]
-        );
-        // The first of all, or the only one.
-        let lines = ranking(&board(&[1.0]), 4);
-        assert_eq!(names(&lines), [(1, "Hyper30X"), (2, "P0")]);
     }
 }

@@ -1,9 +1,10 @@
 //! How far the PC ports of the game have come, as PortWatch VI
-//! (<https://portwatch-vi.xyz>) follows them: its public tracker, read every
-//! 30 minutes, its last copy kept for when there is no connection. Each
-//! port's score is worked out by the rule the site publishes, and Hyper30X's
-//! own, which the site does not follow, by the same rule from what has been
-//! measured of it.
+//! (<https://portwatch-vi.xyz>) shows them: the scores of PortWatch Lab, which
+//! come from the players who try each port on their own PC, read every 30
+//! minutes, the last copy kept for when there is no connection. A port's
+//! score is the site's; which ones count, and in what order, follows the rule
+//! of its race. Hyper30X is not among them: its own progress is
+//! [`crate::our_engine`]'s.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,86 +16,55 @@ use serde_json::Value;
 use crate::fetch::{self, Failed};
 
 pub const SITE: &str = "https://portwatch-vi.xyz/";
+/// The Lab's scores, written again about every 15 minutes.
+const LAB: &str = "https://portwatch-vi.xyz/data/community.json";
+/// The site's own file: the news, and the ports taken off the internet.
 const TRACKER: &str = "https://portwatch-vi.xyz/data/tracker.json";
-/// The most a tracker is let to be (it is a quarter of this one's megabyte).
+/// The most a file is let to be (they are a third of a megabyte and one).
 const LIMIT: usize = 8 << 20;
 /// How often it is read.
 pub const EVERY: Duration = Duration::from_secs(30 * 60);
 /// How long after a failure it is tried again.
 const AGAIN: Duration = Duration::from_secs(5 * 60);
+/// The players a port needs in one of its modes to count in the race.
+pub const ENOUGH: u64 = 25;
 
-/// How far a port gets, and the score that is worth alone.
+/// How far a port gets, and the score that is worth alone. From being
+/// playable on, the score is how well it plays: its frames a second (28
+/// points), how near its picture is to the console's (28) and the memory it
+/// asks for (14).
 pub const STEPS: [(&str, f32); 7] = [
     ("Preparativos", 0.0),
-    ("Arranca", 10.0),
-    ("Primera imagen", 20.0),
-    ("Menú", 30.0),
-    ("En el mundo", 40.0),
-    ("Jugable", 50.0),
+    ("Arranca", 6.0),
+    ("Primera imagen", 12.0),
+    ("Menú", 18.0),
+    ("En el mundo", 24.0),
+    ("Jugable", 30.0),
     ("Completo", 100.0),
 ];
-const PLAYABLE: usize = 5;
-const COMPLETE: usize = 6;
 
-/// How well a port that can be played plays, each from 0 to 1: what the
-/// second half of its score is made of.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Play {
-    pub story: f64,
-    pub picture: f64,
-    pub fps: f64,
-    pub stability: f64,
-}
-
-impl Play {
-    /// What each adds, of a whole of 1, in the order they are told.
-    pub fn parts(&self) -> [(&'static str, f64, f64); 4] {
-        let whole = |v: f64| v.clamp(0.0, 1.0);
-        [
-            ("Historia", whole(self.story), 0.35),
-            ("Imagen", whole(self.picture), 0.25),
-            ("Rendimiento", whole(self.fps / 30.0), 0.2),
-            ("Estabilidad", whole(self.stability), 0.2),
-        ]
-    }
-
-    /// The score of a port that plays like this.
-    pub fn score(&self) -> f32 {
-        let quality: f64 = self.parts().iter().map(|(_, v, weight)| v * weight).sum();
-        tenth(50.0 + 50.0 * quality)
-    }
-}
-
-/// Hyper30X, by the same rule: the prologue played through and the first
-/// missions begun, the picture of its base but for small faults, the frames
-/// a second Hyper AMD holds in the streets (32 at Series S, on a Ryzen 9
-/// 5950X with an RX 6950 XT: docs/rendimiento.md), and a crash now and then.
-pub const HYPER: Play = Play {
-    story: 0.1,
-    picture: 0.75,
-    fps: 30.0,
-    stability: 0.55,
-};
-
-/// A port of the tracker.
+/// A port of the race, in the mode (with or without ray tracing) it does
+/// best in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Port {
     pub name: String,
-    /// The cards it is made for, as the site names them.
-    pub cards: Vec<String>,
+    /// `owner/name` where its source is, when it is public.
+    pub repo: String,
     pub score: f32,
     /// How far it gets, in [`STEPS`].
     pub reached: usize,
+    /// With ray tracing on.
+    pub rays: bool,
+    /// The players who tried it in that mode.
+    pub testers: u64,
     pub fps: f32,
-    stars: u64,
-}
-
-/// A day of the race: the best score, and the mean of the best three.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Day {
-    pub date: String,
-    pub best: f32,
-    pub three: f32,
+    /// How near its picture is to the console's, from 0 to 1.
+    pub picture: f32,
+    /// The card's memory and the PC's it needs, in GB; 0 when not known.
+    pub video: f32,
+    pub memory: f32,
+    /// The makes of card it runs well on, by those players.
+    pub cards: Vec<&'static str>,
 }
 
 /// Something that happened, as the site tells it (in English).
@@ -104,46 +74,21 @@ pub struct Told {
     pub text: String,
 }
 
-/// What the tracker says.
+/// What the site says.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Board {
-    /// When the site was last brought up to date (its own clock, UTC).
-    pub updated: String,
-    /// The ports that count, the best first.
+    /// The ports that count, the best first; never none.
     pub ports: Vec<Port>,
-    pub three: f32,
-    pub days: Vec<Day>,
+    /// The players who have tried any.
+    pub testers: u64,
     pub news: Vec<Told>,
-    pub changes: Vec<Told>,
 }
 
 impl Board {
-    /// How near the best of them is, from 0 to 100.
-    pub fn best(&self) -> f32 {
-        self.ports.first().map_or(0.0, |port| port.score)
-    }
-
-    /// The place a score would have among them, from 1.
-    pub fn place(&self, score: f32) -> usize {
-        1 + self.ports.iter().filter(|port| port.score > score).count()
-    }
-
-    /// How much the best has gone up since `days` of the race ago.
-    pub fn gained(&self, days: usize) -> Option<f32> {
-        let before = self.days.iter().rev().nth(days)?;
-        Some(tenth(f64::from(self.best() - before.best)))
-    }
-}
-
-fn tenth(score: f64) -> f32 {
-    ((score * 10.0).round() / 10.0) as f32
-}
-
-/// A part from 0 to 1, whatever is there.
-fn part(value: &Value) -> f64 {
-    match value {
-        Value::Bool(yes) => f64::from(u8::from(*yes)),
-        value => value.as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
+    /// The port whose source is at `repo`, and its place, from 1.
+    pub fn of(&self, repo: &str) -> Option<(usize, &Port)> {
+        let mut places = (1..).zip(&self.ports);
+        places.find(|(_, port)| port.repo.eq_ignore_ascii_case(repo))
     }
 }
 
@@ -155,121 +100,160 @@ fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// A port's score by the site's rule, and how far it gets.
-fn score(port: &Value) -> (f32, usize) {
-    let (ground, game) = (&port["groundwork"], &port["gta"]);
-    let done: f64 = [
-        ("loader", 0.2),
-        ("shaders", 0.28),
-        ("graphics", 0.32),
-        ("proven", 0.2),
-    ]
-    .iter()
-    .map(|(key, weight)| weight * part(&ground[*key]))
-    .sum();
-    let (mut score, mut reached) = (f64::from(STEPS[1].1) * done, 0);
-    for (i, key) in ["loads", "boots", "menu", "world", "playable"]
-        .iter()
-        .enumerate()
-    {
-        let (got, at) = (part(&game[*key]), f64::from(STEPS[i + 1].1));
-        if got < 1.0 {
-            score += got * (at - score);
-            break;
-        }
-        (score, reached) = (at, i + 1);
-    }
-    if reached == PLAYABLE {
-        let stability = match &game["stability"] {
-            Value::String(word) => match word.as_str() {
-                "often" => 0.25,
-                "sometimes" => 0.55,
-                "rarely" => 0.8,
-                "stable" => 1.0,
-                _ => 0.0,
-            },
-            value => part(value),
-        };
-        let play = Play {
-            story: part(&game["story"]),
-            picture: part(&game["render"]),
-            fps: game["fps"].as_f64().unwrap_or(0.0),
-            stability,
-        };
-        score = f64::from(play.score());
-        if score >= 100.0 {
-            reached = COMPLETE;
-        }
-    }
-    if let Some(by_hand) = port["manualScore"].as_f64() {
-        score = by_hand.clamp(0.0, 100.0);
-    }
-    (tenth(score), reached)
+fn number(value: &Value) -> f32 {
+    value.as_f64().unwrap_or(0.0) as f32
 }
 
-/// What `json`, the tracker, says; `None` when it is not one.
+/// A port in one of its modes, `on` or `off` (ray tracing): the port's own
+/// entry is the one of the mode it does best in, the other's is in `modes`.
+fn mode<'a>(port: &'a Value, name: &str) -> Option<&'a Value> {
+    let other = &port["modes"][name];
+    if port["rt"] == name {
+        return Some(port).filter(|one| one["lab"].is_object());
+    }
+    Some(other).filter(|one| one["lab"].is_object())
+}
+
+/// The players who tried that mode.
+fn testers(port: &Value, name: &str) -> u64 {
+    let of_mode = port["modes"][name]["testers"].as_u64();
+    let whole = || {
+        (port["rt"] == name)
+            .then(|| port["testers"].as_u64())
+            .flatten()
+    };
+    of_mode.or_else(whole).unwrap_or(0)
+}
+
+/// Whether a mode counts in the race: enough players, and, once playable,
+/// each part of its score measured.
+fn counts(port: &Value, name: &str, one: &Value) -> bool {
+    let measured = |part: &str, fields: &[&str]| {
+        fields.iter().any(|field| one["gta"][*field].is_number()) || one["need"][part] == 0
+    };
+    testers(port, name) >= ENOUGH
+        && (one["lab"]["playable"] != true
+            || measured("perf", &["fps"])
+                && measured("render", &["render"])
+                && measured("memory", &["vramGb", "ramGb"]))
+}
+
+/// The makes of card `port` runs well on: five reports or more, and half the
+/// frames or more of the make it runs best on, without ray tracing first.
+fn cards(port: &Value) -> Vec<&'static str> {
+    let frames = |name: &str, make: &str| {
+        let of = &mode(port, name)?["byVendor"][make];
+        of["fps"]
+            .as_f64()
+            .filter(|_| of["reports"].as_u64() >= Some(5))
+    };
+    const MAKES: [&str; 3] = ["AMD", "NVIDIA", "Intel"];
+    MAKES
+        .into_iter()
+        .filter(|make| {
+            let Some((name, fps)) = ["off", "on"]
+                .into_iter()
+                .find_map(|name| Some((name, frames(name, make)?)))
+            else {
+                return false;
+            };
+            let best = MAKES.iter().filter_map(|other| frames(name, other));
+            fps >= 0.5 * best.fold(0.0, f64::max)
+        })
+        .collect()
+}
+
+/// `port` in the mode that counts and does best, if any does.
+fn raced(port: &Value) -> Option<Port> {
+    let name = text(&port["name"]);
+    let modes = ["on", "off"].into_iter().filter_map(|rays| {
+        let one = mode(port, rays).filter(|one| counts(port, rays, one))?;
+        let (lab, game) = (&one["lab"], &one["gta"]);
+        let reached = [
+            "groundwork",
+            "loads",
+            "boots",
+            "menu",
+            "world",
+            "playable",
+            "complete",
+        ]
+        .iter()
+        .position(|step| lab["reached"] == *step)?;
+        Some(Port {
+            name: name.clone(),
+            repo: text(&port["repo"]),
+            score: lab["score"].as_f64()?.clamp(0.0, 100.0) as f32,
+            reached,
+            rays: rays == "on",
+            testers: testers(port, rays),
+            fps: number(&game["fps"]),
+            picture: number(&game["render"]).clamp(0.0, 1.0),
+            video: number(&game["vramGb"]),
+            memory: number(&game["ramGb"]),
+            cards: cards(port),
+        })
+    });
+    modes
+        .filter(|port| !port.name.is_empty())
+        .reduce(|a, b| if first(&b, &a).is_lt() { b } else { a })
+}
+
+/// The order of the race: the best score, then the most players.
+fn first(a: &Port, b: &Port) -> std::cmp::Ordering {
+    let score = b.score.total_cmp(&a.score);
+    score.then(b.testers.cmp(&a.testers))
+}
+
+/// What `json`, the two files in one ([`join`]), says; `None` when it is not
+/// that, or no port counts.
 pub fn read(json: &str) -> Option<Board> {
     let all: Value = serde_json::from_str(json).ok()?;
-    // Those taken off the internet do not count, but for the ones whose
-    // score the site keeps.
-    let counts = |port: &&Value| {
-        let gone = &port["nuked"];
-        gone.is_null() || gone == &Value::Bool(false) || gone["keepScore"] == Value::Bool(true)
-    };
-    let mut ports: Vec<Port> = all["efforts"]
-        .as_array()?
+    let (lab, site) = (&all["lab"], &all["site"]);
+    let gone = list(&site["nukedBuilds"]);
+    let mut ports: Vec<Port> = lab["builds"]
+        .as_object()?
         .iter()
-        .filter(counts)
-        .map(|port| {
-            let (score, reached) = score(port);
-            Port {
-                name: text(&port["name"]),
-                cards: list(&port["gpu"]).iter().map(text).collect(),
-                score,
-                reached,
-                fps: port["gta"]["fps"].as_f64().unwrap_or(0.0) as f32,
-                stars: port["stats"]["stars"].as_u64().unwrap_or(0),
-            }
+        .filter(|(id, port)| {
+            let open = port["status"].as_str().unwrap_or("testing") == "testing";
+            open && !gone.iter().any(|one| one["lab"] == id.as_str())
         })
-        .filter(|port| !port.name.is_empty())
+        .filter_map(|(_, port)| raced(port))
         .collect();
     if ports.is_empty() {
         return None;
     }
-    ports.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.stars.cmp(&a.stars)));
-    let best = &ports[..ports.len().min(3)];
-    let total: f64 = best.iter().map(|port| f64::from(port.score)).sum();
-    let three = tenth(total / best.len() as f64);
-    let told = |of: &Value, key: &str| {
-        list(of)
+    ports.sort_by(first);
+    Some(Board {
+        ports,
+        testers: lab["totals"]["testers"].as_u64().unwrap_or(0),
+        news: list(&site["news"])
             .iter()
             .map(|one| Told {
                 date: text(&one["date"]),
-                text: text(&one[key]),
+                text: text(&one["title"]),
             })
             .filter(|one| !one.text.is_empty())
-            .collect()
-    };
-    Some(Board {
-        updated: text(&all["updated"]),
-        three,
-        ports,
-        days: list(&all["history"])
-            .iter()
-            .map(|day| Day {
-                date: text(&day["date"]),
-                best: day["leader"].as_f64().unwrap_or(0.0) as f32,
-                three: day["top3"].as_f64().unwrap_or(0.0) as f32,
-            })
             .collect(),
-        news: told(&all["news"], "title"),
-        changes: told(&all["changes"], "text"),
     })
+}
+
+/// The Lab's file and the site's in one, to be kept as one copy; without the
+/// site's, or with another page in its place, there are only no news.
+fn join(lab: &str, site: Option<&str>) -> String {
+    let site = site.filter(|site| serde_json::from_str::<Value>(site).is_ok());
+    format!(r#"{{"lab":{lab},"site":{}}}"#, site.unwrap_or("null"))
 }
 
 type Take = dyn Fn() -> Result<String, Failed> + Send + Sync;
 
-/// The tracker, kept up to date.
+/// The site's two files, in one. Without the second it still has the race.
+fn take() -> Result<String, Failed> {
+    let lab = fetch::text(LAB, LIMIT)?;
+    Ok(join(&lab, fetch::text(TRACKER, LIMIT).ok().as_deref()))
+}
+
+/// The site, kept up to date.
 pub struct Watch {
     take: Arc<Take>,
     /// The last copy, on the disk.
@@ -283,11 +267,9 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// The site's tracker, its copy kept in `data_dir`.
+    /// The site's race, its copy kept in `data_dir`.
     pub fn new(data_dir: &Path) -> Self {
-        Self::with(data_dir.join("progreso.json"), || {
-            fetch::text(TRACKER, LIMIT)
-        })
+        Self::with(data_dir.join("progreso.json"), take)
     }
 
     fn with(
@@ -381,84 +363,107 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    const TRACKED: &str = r#"{
-        "updated": "2026-12-12T18:17:26.077Z",
-        "efforts": [
-            {"name": "Uno", "gpu": ["AMD"], "stats": {"stars": 5},
-             "gta": {"loads": 1, "boots": 1, "menu": 1, "world": 1, "playable": 1,
-                     "story": 0.8, "render": 0.8, "fps": 22, "stability": 1}},
-            {"name": "Dos", "gpu": null, "groundwork": {"loader": 1, "shaders": 0.5},
-             "gta": {"loads": true, "boots": 0.5, "menu": false}},
-            {"name": "Quitado", "nuked": {"date": "2026-12-01"},
-             "gta": {"loads": 1, "boots": 1, "menu": 1, "world": 1, "playable": 1, "story": 1,
-                     "render": 1, "fps": 60, "stability": "stable"}},
-            {"name": "Guardado", "nuked": {"keepScore": true}, "manualScore": 61.04,
-             "gta": {"loads": 0}},
-            {"name": "Nada", "groundwork": {"loader": 1, "shaders": 0.5, "graphics": 0.25}}
-        ],
-        "history": [
-            {"date": "2026-12-11", "leader": 90.1, "top3": 50},
-            {"date": "2026-12-12", "leader": 91.3, "top3": 55.5}
-        ],
-        "news": [{"date": "2026-12-12", "title": "Algo pasó"}, {"date": "2026-12-11"}],
-        "changes": [{"date": "2026-12-12", "text": "Uno sube"}]
-    }"#;
+    /// Ports as the Lab writes them: one that does best without rays, one
+    /// with too few players, one half measured, one closed, one taken down,
+    /// and one that does not get to be playable.
+    const LAB_FILE: &str = r#"{
+        "totals": {"testers": 4889},
+        "builds": {
+            "uno": {"name": "Uno", "repo": "alguien/uno", "status": "testing", "rt": "off",
+                "testers": 60, "gta": {"fps": 33.2, "render": 0.78, "vramGb": 8, "ramGb": 11},
+                "lab": {"score": 93.8, "reached": "playable", "playable": true},
+                "byVendor": {"NVIDIA": {"reports": 264, "fps": 33.8}, "AMD": {"reports": 3, "fps": 28}},
+                "modes": {
+                    "off": {"testers": 34},
+                    "on": {"testers": 26, "gta": {"fps": 27, "render": 0.9, "vramGb": 11, "ramGb": 12},
+                        "lab": {"score": 91.5, "reached": "playable", "playable": true}}}},
+            "dos": {"name": "Dos", "repo": "alguien/dos", "rt": "on", "testers": 45,
+                "gta": {"fps": 27.4, "render": 0.8, "vramGb": 11, "ramGb": 12},
+                "lab": {"score": 95, "reached": "playable", "playable": true},
+                "byVendor": {"AMD": {"reports": 20, "fps": 30}, "NVIDIA": {"reports": 9, "fps": 12}},
+                "modes": {
+                    "on": {"testers": 24},
+                    "off": {"testers": 30, "gta": {"fps": 28, "render": 0.7, "ramGb": 12},
+                        "byVendor": {"AMD": {"reports": 12, "fps": 28}, "Intel": {"reports": 6, "fps": 15}},
+                        "lab": {"score": 88.1, "reached": "playable", "playable": true}}}},
+            "tres": {"name": "Tres", "rt": "off", "testers": 80, "need": {"perf": 2, "render": 0},
+                "gta": {"vramGb": 8},
+                "lab": {"score": 97, "reached": "playable", "playable": true}},
+            "cuatro": {"name": "Cuatro", "status": "retired", "rt": "off", "testers": 900,
+                "gta": {"fps": 60, "render": 1, "vramGb": 8},
+                "lab": {"score": 99, "reached": "playable", "playable": true}},
+            "cinco": {"name": "Cinco", "rt": "off", "testers": 900,
+                "gta": {"fps": 60, "render": 1, "vramGb": 8},
+                "lab": {"score": 99, "reached": "playable", "playable": true}},
+            "seis": {"name": "Seis", "repo": null, "rt": "on", "testers": 40, "gta": {},
+                "lab": {"score": 12, "reached": "boots", "playable": false}}
+        }}"#;
+    const SITE_FILE: &str = r#"{
+        "nukedBuilds": [{"lab": "cinco"}, {"effort": "otro"}],
+        "news": [{"date": "2026-12-12", "title": "Algo pasó"}, {"date": "2026-12-11"}]}"#;
 
-    #[test]
-    fn each_port_has_the_score_of_the_sites_rule() {
-        let board = read(TRACKED).unwrap();
-        let of = |name: &str| {
-            let port = board.ports.iter().find(|p| p.name == name).unwrap();
-            (port.score, port.reached)
-        };
-        // 50 + 50 * (0.8*0.35 + 0.8*0.25 + 22/30*0.2 + 0.2)
-        assert_eq!(of("Uno"), (91.3, PLAYABLE));
-        // Half way from the program running to its first picture.
-        assert_eq!(of("Dos"), (15.0, 1));
-        assert_eq!(of("Guardado"), (61.0, 0));
-        // 10 * (0.2 + 0.14 + 0.08)
-        assert_eq!(of("Nada"), (4.2, 0));
+    fn both() -> String {
+        join(LAB_FILE, Some(SITE_FILE))
     }
 
     #[test]
-    fn the_best_go_first_and_the_ones_taken_down_do_not_count() {
-        let board = read(TRACKED).unwrap();
-        let names: Vec<_> = board.ports.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["Uno", "Guardado", "Dos", "Nada"]);
-        assert_eq!(board.best(), 91.3);
-        assert_eq!(board.three, 55.8);
-        assert_eq!(board.ports[0].cards, ["AMD"]);
-        assert!(board.ports[1].cards.is_empty());
-        assert_eq!(board.gained(1), Some(1.2));
-        assert_eq!(board.gained(9), None);
-        assert_eq!(board.news.len(), 1);
-        assert_eq!(board.changes[0].text, "Uno sube");
+    fn the_race_is_the_sites() {
+        let board = read(&both()).unwrap();
+        let race: Vec<_> = board
+            .ports
+            .iter()
+            .map(|p| (p.name.as_str(), p.score, p.rays, p.testers))
+            .collect();
+        assert_eq!(
+            race,
+            [
+                ("Uno", 93.8, false, 34),
+                // Not its 95: 24 players are one short.
+                ("Dos", 88.1, false, 30),
+                ("Seis", 12.0, true, 40),
+            ]
+        );
+        assert_eq!((board.testers, board.news.len()), (4889, 1));
     }
 
     #[test]
-    fn hyper_is_scored_as_the_rest() {
-        let board = read(TRACKED).unwrap();
-        // 50 + 50 * (0.1*0.35 + 0.75*0.25 + 30/30*0.2 + 0.55*0.2)
-        assert_eq!(HYPER.score(), 76.6);
-        assert_eq!(board.place(HYPER.score()), 2);
-        assert_eq!(board.place(99.0), 1);
+    fn a_port_tells_how_it_plays() {
+        let board = read(&both()).unwrap();
+        let uno = &board.ports[0];
+        assert_eq!((uno.fps, uno.picture), (33.2, 0.78));
+        assert_eq!((uno.video, uno.memory), (8.0, 11.0));
+        assert_eq!(STEPS[uno.reached].0, "Jugable");
+        // Three reports say nothing of a make of card.
+        assert_eq!(uno.cards, ["NVIDIA"]);
+        // Each make in its mode without rays first; under half the frames of
+        // the best is not running well.
+        assert_eq!(board.ports[1].cards, ["AMD", "Intel"]);
+        assert_eq!(board.ports[1].video, 0.0);
+        assert_eq!(STEPS[board.ports[2].reached], ("Primera imagen", 12.0));
     }
 
     #[test]
-    fn what_is_not_a_tracker_is_none() {
-        for json in [
-            "",
-            "<html>",
-            "[]",
-            "{}",
-            r#"{"efforts": []}"#,
-            r#"{"efforts": 3}"#,
-        ] {
-            assert_eq!(read(json), None, "{json}");
+    fn a_port_is_found_by_its_source() {
+        let board = read(&both()).unwrap();
+        let (place, port) = board.of("Alguien/Dos").unwrap();
+        assert_eq!((place, port.name.as_str()), (2, "Dos"));
+        assert_eq!(board.of("nadie/nada"), None);
+    }
+
+    #[test]
+    fn what_is_not_the_labs_file_is_none() {
+        let odd = r#"{"builds": {"x": {"name": "X", "testers": "muchos"}}}"#;
+        for lab in ["", "<html>", "[]", "{}", r#"{"builds": {}}"#, odd] {
+            assert_eq!(read(&join(lab, None)), None, "{lab}");
         }
-        // Fields that are not as expected count as nothing.
-        let odd = r#"{"efforts": [{"name": "X", "gta": {"loads": "si", "fps": "muchos"}}]}"#;
-        assert_eq!(read(odd).unwrap().ports[0].score, 0.0);
+        // A copy of before, of the site's file alone.
+        assert_eq!(read(r#"{"efforts": [{"name": "Viejo"}]}"#), None);
+        // Without the site's there are no news, and nothing is taken out.
+        for site in [None, Some("<html>")] {
+            let board = read(&join(LAB_FILE, site)).unwrap();
+            assert_eq!(board.ports[0].name, "Cinco");
+            assert!(board.news.is_empty());
+        }
     }
 
     /// Polls until what is coming has come.
@@ -477,14 +482,14 @@ mod tests {
         let (counted, file) = (reads.clone(), dir.path().join("p.json"));
         let take = move || {
             counted.fetch_add(1, Ordering::SeqCst);
-            Ok(TRACKED.to_owned())
+            Ok(both())
         };
         let start = SystemTime::now();
         let mut watch = Watch::with(file.clone(), take.clone());
         assert!(watch.board().is_none());
         watch.poll(start);
         came(&mut watch, start);
-        assert_eq!(watch.board().unwrap().best(), 91.3);
+        assert_eq!(watch.board().unwrap().ports[0].score, 93.8);
         assert_eq!(watch.due(start), EVERY);
         watch.poll(start + EVERY - Duration::from_secs(1));
         assert!(!watch.coming());
@@ -502,13 +507,13 @@ mod tests {
     fn without_a_connection_the_last_copy_stays_and_it_is_tried_again() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("p.json");
-        std::fs::write(&file, TRACKED).unwrap();
+        std::fs::write(&file, both()).unwrap();
         let mut watch = Watch::with(file, || Err(Failed::Net(12_007)));
         let later = SystemTime::now() + EVERY * 2;
         watch.poll(later);
         came(&mut watch, later);
         assert!(matches!(watch.failed(), Some(Failed::Net(12_007))));
-        assert_eq!(watch.board().unwrap().best(), 91.3);
+        assert_eq!(watch.board().unwrap().ports[0].score, 93.8);
         assert_eq!(watch.due(later), AGAIN);
         // Asked for by hand, it does not wait.
         watch.ask();
@@ -516,25 +521,27 @@ mod tests {
     }
 
     #[test]
-    fn a_page_that_is_not_the_tracker_does_not_take_its_place() {
+    fn another_page_does_not_take_its_place() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("p.json");
-        std::fs::write(&file, TRACKED).unwrap();
+        std::fs::write(&file, both()).unwrap();
         let mut watch = Watch::with(file.clone(), || Ok("<html>Inicia sesión</html>".to_owned()));
         let now = SystemTime::now();
         watch.ask();
         came(&mut watch, now);
         assert!(matches!(watch.failed(), Some(Failed::Changed)));
-        assert_eq!(watch.board().unwrap().best(), 91.3);
-        assert_eq!(std::fs::read_to_string(file).unwrap(), TRACKED);
+        assert_eq!(watch.board().unwrap().ports[0].score, 93.8);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), both());
     }
 
     #[test]
     #[ignore = "reads the site"]
     fn the_site_is_read() {
-        let board = read(&fetch::text(TRACKER, LIMIT).unwrap()).unwrap();
-        println!("{} {:.1} {:.1}", board.updated, board.best(), board.three);
-        let today = board.days.last().unwrap();
-        assert_eq!((board.best(), board.three), (today.best, today.three));
+        let board = read(&take().unwrap()).unwrap();
+        for (place, port) in (1..).zip(&board.ports) {
+            println!("{place} {port:?}");
+        }
+        println!("{} players, {} news", board.testers, board.news.len());
+        assert!(board.ports[0].score > 90.0 && !board.news.is_empty());
     }
 }

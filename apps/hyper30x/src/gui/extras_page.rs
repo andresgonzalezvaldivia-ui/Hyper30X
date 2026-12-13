@@ -426,7 +426,7 @@ impl Launcher {
                 return;
             }
             Ask::Page => {
-                let _ = Command::new("explorer").arg(extra.page).spawn();
+                super::open_link(extra.page);
                 return;
             }
             Ask::Play => {
